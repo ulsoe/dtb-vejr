@@ -95,6 +95,8 @@ def byg(cfg: dict, nu: datetime, ud: Path, data=None, fejl=None, forrige=None) -
     env = miljoe()
     ud.mkdir(parents=True, exist_ok=True)
     (ud / "index.html").write_text(env.get_template("index.html.j2").render(**ctx), encoding="utf-8")
+    (ud / "skaerm").mkdir(exist_ok=True)
+    (ud / "skaerm" / "index.html").write_text(env.get_template("skaerm.html.j2").render(**ctx), encoding="utf-8")
     (ud / "data.json").write_text(json.dumps(analyse.kompakt(res), ensure_ascii=False), encoding="utf-8")
     (ud / ".nojekyll").write_text("")
     res["_ctx"] = ctx

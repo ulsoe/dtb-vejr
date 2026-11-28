@@ -118,6 +118,8 @@ def test_side_bygges(cfg, tmp_path):
     html = (tmp_path / "index.html").read_text(encoding="utf-8")
     assert "Bedst i dag" in html and "4 af 4 kilder" in html
     assert (tmp_path / "data.json").exists()
+    skaerm = (tmp_path / "skaerm" / "index.html").read_text(encoding="utf-8")
+    assert "Dagens ruter fra Aulum" in skaerm
 
 
 def test_forloeb_tekster(cfg):
