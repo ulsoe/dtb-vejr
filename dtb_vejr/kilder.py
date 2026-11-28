@@ -1,0 +1,172 @@
+"""Henter prognoser fra fire udbydere og lægger dem i ét fælles format.
+
+Fælles format for én kilde:
+    {punkt_id: {utc_time (datetime, hel time): {"temp": °C, "vind": m/s, "stoed": m/s, "regn": mm}}}
+
+"regn" er altid nedbøren i timen, der STARTER på tidspunktet (kl. 10 = 10:00-11:00).
+"""
+from __future__ import annotations
+
+import logging
+import time
+from datetime import datetime, timedelta, timezone
+
+import requests
+
+log = logging.getLogger(__name__)
+
+USER_AGENT = "dtb-vejr/1.0 (intern vejroversigt)"
+
+KILDER = {
+    "dmi": {"navn": "DMI", "model": "HARMONIE DINI", "kort": "DMI"},
+    "yr": {"navn": "yr.no / MET Norway", "model": "MET Nordic", "kort": "yr"},
+    "ecmwf": {"navn": "ECMWF", "model": "IFS 0,25°", "kort": "ECMWF"},
+    "icon": {"navn": "DWD", "model": "ICON-EU", "kort": "ICON"},
+}
+
+_session = requests.Session()
+_session.headers["User-Agent"] = USER_AGENT
+
+
+def _hent(url, params=None, forsoeg=4, pause=4.0):
+    """GET med genforsøg ved 429/5xx og netværksfejl."""
+    for i in range(forsoeg):
+        try:
+            r = _session.get(url, params=params, timeout=45)
+            if r.status_code == 429 or r.status_code >= 500:
+                raise requests.HTTPError(f"HTTP {r.status_code}")
+            r.raise_for_status()
+            return r.json()
+        except (requests.RequestException, ValueError) as e:
+            if i == forsoeg - 1:
+                raise
+            log.warning("Fejl fra %s (%s) – prøver igen", url.split("?")[0], e)
+            time.sleep(pause * (i + 1))
+
+
+def _utc(s: str) -> datetime:
+    s = s.replace("Z", "+00:00")
+    t = datetime.fromisoformat(s)
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=timezone.utc)
+    return t.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+
+
+# ---------------------------------------------------------------- DMI
+def hent_dmi(punkter: dict) -> dict:
+    url = "https://opendataapi.dmi.dk/v1/forecastedr/collections/harmonie_dini_sf/position"
+    ud = {}
+    for pid, p in punkter.items():
+        data = _hent(url, {
+            "coords": f"POINT({p['lon']} {p['lat']})",
+            "crs": "crs84",
+            "parameter-name": "temperature-2m,wind-speed-10m,gust-wind-speed-10m,total-precipitation",
+            "f": "GeoJSON",
+        })
+        raekke = sorted(
+            ((_utc(f["properties"]["step"]), f["properties"]) for f in data.get("features", [])),
+            key=lambda x: x[0],
+        )
+        serie = {}
+        forrige_akk = None
+        for t, pr in raekke:
+            akk = pr.get("total-precipitation")
+            serie[t] = {
+                "temp": round(pr["temperature-2m"] - 273.15, 1),
+                "vind": round(pr["wind-speed-10m"], 1),
+                "stoed": round(pr["gust-wind-speed-10m"], 1),
+                "regn": None,
+            }
+            # Nedbør er akkumuleret fra kørslens start: differencen er timen FØR t
+            if akk is not None and forrige_akk is not None:
+                forrige_t = t - timedelta(hours=1)
+                if forrige_t in serie:
+                    serie[forrige_t]["regn"] = round(max(0.0, akk - forrige_akk), 2)
+            forrige_akk = akk
+        ud[pid] = {t: v for t, v in serie.items() if v["regn"] is not None}
+        time.sleep(0.6)  # DMI begrænser antal kald
+    return ud
+
+
+# ---------------------------------------------------------------- MET Norway (yr)
+def hent_yr(punkter: dict) -> dict:
+    url = "https://api.met.no/weatherapi/locationforecast/2.0/complete"
+    ud = {}
+    for pid, p in punkter.items():
+        data = _hent(url, {"lat": round(p["lat"], 3), "lon": round(p["lon"], 3)})
+        serie = {}
+        for ts in data["properties"]["timeseries"]:
+            n1 = ts["data"].get("next_1_hours")
+            if not n1:
+                continue  # kun timeopløste værdier (ca. 2,5 døgn frem)
+            d = ts["data"]["instant"]["details"]
+            serie[_utc(ts["time"])] = {
+                "temp": d.get("air_temperature"),
+                "vind": d.get("wind_speed"),
+                "stoed": d.get("wind_speed_of_gust", d.get("wind_speed")),
+                "regn": n1["details"].get("precipitation_amount", 0.0),
+            }
+        ud[pid] = serie
+        time.sleep(0.2)
+    return ud
+
+
+# ---------------------------------------------------------------- Open-Meteo (ECMWF + ICON)
+OM_MODELLER = {"ecmwf": "ecmwf_ifs025", "icon": "icon_eu"}
+
+
+def hent_open_meteo(punkter: dict) -> dict:
+    """Ét kald for alle punkter og begge modeller. Returnerer {"ecmwf": {...}, "icon": {...}}."""
+    ids = list(punkter)
+    data = _hent("https://api.open-meteo.com/v1/forecast", {
+        "latitude": ",".join(str(punkter[i]["lat"]) for i in ids),
+        "longitude": ",".join(str(punkter[i]["lon"]) for i in ids),
+        "hourly": "temperature_2m,wind_speed_10m,wind_gusts_10m,precipitation",
+        "models": ",".join(OM_MODELLER.values()),
+        "wind_speed_unit": "ms",
+        "timezone": "GMT",
+        "forecast_days": 4,
+    })
+    if isinstance(data, dict):
+        data = [data]
+    ud = {k: {} for k in OM_MODELLER}
+    for pid, d in zip(ids, data):
+        h = d["hourly"]
+        tider = [_utc(t) for t in h["time"]]
+        for kode, model in OM_MODELLER.items():
+            temp = h.get(f"temperature_2m_{model}")
+            vind = h.get(f"wind_speed_10m_{model}")
+            stoed = h.get(f"wind_gusts_10m_{model}")
+            regn = h.get(f"precipitation_{model}")
+            serie = {}
+            for i, t in enumerate(tider[:-1]):
+                # Open-Meteos nedbør gælder timen FØR tidspunktet -> brug næste værdi
+                vals = (temp[i], vind[i], stoed[i], regn[i + 1])
+                if any(v is None for v in vals):
+                    continue
+                serie[t] = {"temp": vals[0], "vind": vals[1], "stoed": vals[2], "regn": vals[3]}
+            ud[kode][pid] = serie
+    return ud
+
+
+def hent_alle(punkter: dict) -> tuple[dict, dict]:
+    """Henter alle kilder. Returnerer (data pr. kilde, fejl pr. kilde)."""
+    data, fejl = {}, {}
+    for kode, fn in (("dmi", hent_dmi), ("yr", hent_yr)):
+        try:
+            data[kode] = fn(punkter)
+        except Exception as e:  # en kilde må gerne fejle uden at stoppe siden
+            log.error("%s fejlede: %s", kode, e)
+            fejl[kode] = str(e)
+    try:
+        data.update(hent_open_meteo(punkter))
+    except Exception as e:
+        log.error("Open-Meteo fejlede: %s", e)
+        for k in OM_MODELLER:
+            fejl[k] = str(e)
+    # Kilder uden data tæller som fejlet
+    for k in list(data):
+        if not any(data[k].values()):
+            fejl[k] = "ingen data"
+            del data[k]
+    return data, fejl

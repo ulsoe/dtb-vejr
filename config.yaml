@@ -1,0 +1,78 @@
+# DTB Vejroversigt – indstillinger
+# Ret her, hvis grænser, tider eller målepunkter skal ændres.
+
+arbejdsdag:
+  fra: 6     # første time der vurderes (kl. 06)
+  til: 16    # sidste time der vurderes (kl. 16 = timen 16-17)
+
+# Statusgrænser for tagarbejde.
+# Rød = stop, gul = pas på, grøn = godt arbejdsvejr.
+graenser:
+  vindstoed_roed: 15.0     # m/s
+  vindstoed_gul: 12.0      # m/s
+  regn_roed: 0.5           # mm pr. time
+  regn_gul: 0.1            # mm pr. time
+  temp_roed: 0.0           # °C – under dette er rød (frost, glatte tage)
+  temp_gul: 2.0            # °C – under dette er gul
+  impraegnering_temp: 5.0  # °C – mindst så varmt (og tørt) for imprægnering/maling
+  regn_chance: 0.2         # mm pr. time – en kilde tæller som "regn" fra denne mængde
+
+# Kørsler (dansk tid). Bruges til teksten "næste opdatering".
+opdateringer: [5, 10, 15]
+morgenmail_time: 5
+
+# Siden ligger her (bruges i mail og til at hente sidste kørsel).
+side_url: ""
+
+# Landsdele og målepunkter. Regionen vurderes ud fra det værste punkt time for time.
+regioner:
+  - id: nordjylland
+    navn: Nordjylland
+    punkter:
+      - {navn: Aalborg, lat: 57.048, lon: 9.919}
+      - {navn: Hjørring, lat: 57.464, lon: 9.982}
+      - {navn: Thisted, lat: 56.955, lon: 8.694}
+  - id: vestjylland
+    navn: Vestjylland
+    punkter:
+      - {navn: Holstebro, lat: 56.360, lon: 8.616}
+      - {navn: Herning, lat: 56.139, lon: 8.974}
+      - {navn: Ringkøbing, lat: 56.090, lon: 8.244}
+  - id: oestjylland
+    navn: Østjylland
+    punkter:
+      - {navn: Aarhus, lat: 56.157, lon: 10.211}
+      - {navn: Randers, lat: 56.461, lon: 10.036}
+      - {navn: Horsens, lat: 55.861, lon: 9.850}
+  - id: sydjylland
+    navn: Sydjylland
+    punkter:
+      - {navn: Kolding, lat: 55.491, lon: 9.472}
+      - {navn: Esbjerg, lat: 55.476, lon: 8.459}
+      - {navn: Sønderborg, lat: 54.909, lon: 9.792}
+  - id: fyn
+    navn: Fyn
+    punkter:
+      - {navn: Odense, lat: 55.396, lon: 10.388}
+      - {navn: Svendborg, lat: 55.060, lon: 10.607}
+      - {navn: Middelfart, lat: 55.506, lon: 9.731}
+  - id: vestsjaelland
+    navn: Vest- og Midtsjælland
+    kort: Vestsjælland
+    punkter:
+      - {navn: Holbæk, lat: 55.717, lon: 11.713}
+      - {navn: Slagelse, lat: 55.403, lon: 11.354}
+      - {navn: Roskilde, lat: 55.642, lon: 12.080}
+  - id: hovedstaden
+    navn: Hovedstaden
+    punkter:
+      - {navn: København, lat: 55.676, lon: 12.568}
+      - {navn: Hillerød, lat: 55.927, lon: 12.300}
+      - {navn: Helsingør, lat: 56.036, lon: 12.611}
+  - id: sydsjaelland
+    navn: Sydsjælland, Lolland og Falster
+    kort: Sydsjælland/LF
+    punkter:
+      - {navn: Næstved, lat: 55.230, lon: 11.761}
+      - {navn: Nykøbing F., lat: 54.769, lon: 11.874}
+      - {navn: Nakskov, lat: 54.831, lon: 11.135}

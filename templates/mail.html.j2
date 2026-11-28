@@ -1,0 +1,38 @@
+{% set fd = res.fokusdag %}{% set d = res.dage[fd] %}<!doctype html>
+<html lang="da"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:0;background:#f3f5f8;font-family:Segoe UI,Arial,sans-serif;color:#14202b">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f5f8"><tr><td align="center" style="padding:16px 8px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:12px">
+  <tr><td style="background:#14324a;color:#ffffff;padding:16px 20px;border-radius:12px 12px 0 0">
+    <div style="font-size:20px;font-weight:700">DTB Vejr – {{ d.label|lower }}, {{ d.tekst }}</div>
+    <div style="font-size:13px;opacity:.85">Opdateret {{ opdateret }} · {{ res.kilder_ok|length }} af {{ antal_kilder }} kilder</div>
+  </td></tr>
+  <tr><td style="padding:16px 20px 4px">
+    {% for a in res.anbefalinger %}
+    <div style="border-left:5px solid {{ {'god':FARVER.groen,'advarsel':FARVER.roed,'info':'#4a7bb7'}[a.type] }};background:{{ {'god':'#edf8f1','advarsel':'#fdf0f0','info':'#eef3fa'}[a.type] }};padding:10px 12px;margin-bottom:8px;font-size:16px;line-height:1.4">{{ a.tekst }}</div>
+    {% endfor %}
+  </td></tr>
+  <tr><td style="padding:8px 20px 4px">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;border-collapse:collapse">
+      <tr style="color:#5b6773;font-size:12px"><td style="padding:6px 4px">Landsdel</td><td style="padding:6px 4px">Bedste tid</td><td style="padding:6px 4px;text-align:right">Temp.</td><td style="padding:6px 4px;text-align:right">Stød</td><td style="padding:6px 4px;text-align:right">Regn</td></tr>
+      {% for r in res.regioner|sort(attribute='dage.' ~ fd ~ '.oversigt.score', reverse=true) if r.dage[fd].oversigt.status %}{% set o = r.dage[fd].oversigt %}
+      <tr style="border-top:1px solid #dde2e8">
+        <td style="padding:8px 4px"><span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:{{ FARVER[o.status] }};margin-right:6px"></span><b>{{ r.kort }}</b></td>
+        <td style="padding:8px 4px">{% if o.vindue and o.vindue[1] - o.vindue[0] >= 1 %}{{ '%02d'|format(o.vindue[0]) }}–{{ '%02d'|format(o.vindue[1] + 1) }}{% elif o.vindue_ikke_roed %}({{ '%02d'|format(o.vindue_ikke_roed[0]) }}–{{ '%02d'|format(o.vindue_ikke_roed[1] + 1) }}){% else %}–{% endif %}</td>
+        <td style="padding:8px 4px;text-align:right">{{ o.tmin|dk }}/{{ o.tmax|dk }}°</td>
+        <td style="padding:8px 4px;text-align:right">{{ o.stoed_max|dk }} m/s</td>
+        <td style="padding:8px 4px;text-align:right">{{ o.regn_sum|dk(1) }} mm</td>
+      </tr>
+      {% endfor %}
+    </table>
+    <div style="font-size:12px;color:#5b6773;padding:6px 4px">Tid i parentes = kun gult (pas på). Arbejdstid kl. {{ '%02d'|format(cfg.arbejdsdag.fra) }}–{{ '%02d'|format(cfg.arbejdsdag.til + 1) }}.</div>
+  </td></tr>
+  {% if side_url %}
+  <tr><td style="padding:12px 20px 20px" align="center">
+    <a href="{{ side_url }}" style="display:inline-block;background:#14324a;color:#ffffff;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:10px">Åbn kort og time-for-time</a>
+  </td></tr>
+  {% endif %}
+</table>
+<div style="font-size:11px;color:#5b6773;padding:10px">Kilder: DMI, MET Norway (yr.no), ECMWF og DWD ICON via Open-Meteo.com. Prognoser er vejledende.</div>
+</td></tr></table>
+</body></html>

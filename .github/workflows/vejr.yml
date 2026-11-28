@@ -1,0 +1,65 @@
+name: Vejroversigt
+
+on:
+  schedule:
+    # Kl. ca. 05, 10 og 15 dansk tid. Både sommer- og vintertid er med –
+    # scriptet springer selv de kørsler over, der ikke passer.
+    - cron: "40 2,3,7,8,12,13 * * *"
+  workflow_dispatch:
+    inputs:
+      mail:
+        description: "Send også morgenmailen"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  actions: write
+
+concurrency:
+  group: vejr
+  cancel-in-progress: false
+
+jobs:
+  byg:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q
+      - id: pages
+        uses: actions/configure-pages@v5
+      - id: byg
+        name: Hent prognoser og byg side
+        env:
+          SIDE_URL: ${{ steps.pages.outputs.base_url }}/
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          MAIL_FRA: ${{ secrets.MAIL_FRA }}
+          MAIL_TIL: ${{ secrets.MAIL_TIL }}
+        run: python -m dtb_vejr.byg --cron "${{ github.event.schedule }}" ${{ inputs.mail && '--mail' || '' }}
+      - if: steps.byg.outputs.spring_over != 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - if: steps.byg.outputs.spring_over != 'true'
+        id: deploy
+        uses: actions/deploy-pages@v4
+      - name: Hold tidsplanen aktiv
+        # GitHub slår tidsplaner fra efter 60 dage uden aktivitet i repoet.
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/vejr.yml/enable" || true

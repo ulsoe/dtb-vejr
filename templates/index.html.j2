@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="refresh" content="1800">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="DTB Vejr">
+<meta name="theme-color" content="#14324a">
+<title>DTB Vejr – {{ opdateret }}</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2314324a'/%3E%3Cpath d='M6 20 16 9l10 11' fill='none' stroke='%23f2b705' stroke-width='3.5' stroke-linejoin='round'/%3E%3Cpath d='M9 25h14' stroke='%23fff' stroke-width='3'/%3E%3C/svg%3E">
+<style>
+:root{--groen:{{ FARVER.groen }};--gul:{{ FARVER.gul }};--roed:{{ FARVER.roed }};--ingen:{{ FARVER[None] }};
+--bg:#f3f5f8;--kort:#fff;--tekst:#14202b;--svag:#5b6773;--linje:#dde2e8;--navy:#14324a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tekst);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+header{background:var(--navy);color:#fff;padding:14px 16px 12px}
+header h1{margin:0;font-size:20px;letter-spacing:.2px}
+header .meta{font-size:13px;opacity:.85;margin-top:2px}
+.kilde-ok{display:inline-block;background:rgba(255,255,255,.14);border-radius:99px;padding:1px 8px;margin-left:4px}
+.kilde-ok.fejl{background:#f2b705;color:#14202b}
+main{max-width:1100px;margin:0 auto;padding:12px 12px 40px}
+section.kort{background:var(--kort);border-radius:14px;box-shadow:0 1px 2px rgba(0,0,0,.06);padding:14px;margin-bottom:12px}
+h2{font-size:17px;margin:0 0 10px}
+h2 small{font-weight:400;color:var(--svag);font-size:14px}
+ul.anb{list-style:none;margin:0;padding:0}
+ul.anb li{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:10px;margin-bottom:8px;font-size:16.5px;background:#f6f8fa;border-left:5px solid var(--ingen)}
+ul.anb li:last-child{margin-bottom:0}
+ul.anb li.god{border-color:var(--groen);background:#edf8f1}
+ul.anb li.advarsel{border-color:var(--roed);background:#fdf0f0}
+ul.anb li.info{border-color:#4a7bb7;background:#eef3fa}
+ul.anb .ik{font-size:18px;line-height:1.3;flex:none;width:20px;text-align:center}
+nav.faner{display:flex;gap:6px;position:sticky;top:0;z-index:5;background:var(--bg);padding:6px 0 8px}
+nav.faner button{flex:1;font:inherit;font-weight:600;padding:10px 6px;border:1px solid var(--linje);background:#fff;border-radius:10px;color:var(--tekst);cursor:pointer}
+nav.faner button small{display:block;font-weight:400;font-size:12px;color:var(--svag)}
+nav.faner button[aria-selected=true]{background:var(--navy);border-color:var(--navy);color:#fff}
+nav.faner button[aria-selected=true] small{color:#cfd8e3}
+.dag[hidden]{display:none}
+.grid2{display:grid;grid-template-columns:1fr;gap:12px}
+@media(min-width:860px){.grid2{grid-template-columns:minmax(320px,420px) 1fr}}
+svg.dk{width:100%;height:auto;display:block;max-height:72vh}
+svg.dk path{stroke:#fff;stroke-width:.9;stroke-linejoin:round}
+svg.dk a:hover path,svg.dk a:focus path{stroke:var(--navy);stroke-width:1.6}
+svg.dk text{paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round;fill:#14202b;text-anchor:middle;pointer-events:none}
+svg.dk .navn{font-size:11px;font-weight:700}
+svg.dk .tal{font-size:9.5px;font-weight:600}
+.forklaring{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--svag);margin-top:8px}
+.prik{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:4px}
+.liste{display:flex;flex-direction:column;gap:8px}
+.rk{display:grid;grid-template-columns:10px 1fr auto;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--linje);border-radius:10px;text-decoration:none;color:inherit;background:#fff}
+.rk .bar{width:10px;align-self:stretch;border-radius:4px}
+.rk b{display:block}
+.rk .sm{font-size:13.5px;color:var(--svag)}
+.rk .st{font-weight:700;font-size:14px;text-align:right}
+.tabel-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table.timer{border-collapse:separate;border-spacing:2px;width:100%;font-size:12.5px;table-layout:fixed}
+table.timer th{font-weight:600;color:var(--svag);font-size:12px;padding:2px}
+table.timer th.reg{text-align:left;position:sticky;left:0;background:#fff;color:var(--tekst);font-size:12.5px;width:84px;padding-right:4px;z-index:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(min-width:700px){table.timer th.reg{width:130px}table.timer{font-size:14px}}
+table.timer td{text-align:center;height:34px;border-radius:5px;color:#fff;font-weight:600;padding:0;line-height:1.05}
+table.timer td.gul{color:#14202b}
+table.timer td.forbi{opacity:.35}
+table.timer td small{display:block;font-weight:400;font-size:10.5px}
+details.reg{border:1px solid var(--linje);border-radius:10px;margin-bottom:8px;background:#fff}
+details.reg summary{padding:12px;cursor:pointer;font-weight:600;list-style:none;display:flex;justify-content:space-between;gap:8px}
+details.reg summary::-webkit-details-marker{display:none}
+details.reg summary::after{content:"▾";color:var(--svag)}
+details.reg[open] summary::after{content:"▴"}
+details.reg .ind{padding:0 12px 12px;overflow-x:auto}
+table.k{border-collapse:collapse;width:100%;font-size:14px;min-width:420px}
+table.k th,table.k td{padding:6px 8px;border-bottom:1px solid var(--linje);text-align:right;white-space:nowrap}
+table.k th:first-child,table.k td:first-child{text-align:left}
+table.k thead th{color:var(--svag);font-weight:600;font-size:12.5px}
+.badge{display:inline-block;font-size:12px;font-weight:600;border-radius:99px;padding:1px 8px;background:#eef1f5;color:var(--svag)}
+.badge.lav{background:#fdf0f0;color:#a12828}
+.badge.middel{background:#fff6dc;color:#7a5a00}
+footer{font-size:13px;color:var(--svag);max-width:1100px;margin:0 auto;padding:0 16px 30px}
+footer a{color:inherit}
+</style>
+</head>
+<body>
+<header>
+  <h1>DTB Vejr – arbejdsvejr på tagene</h1>
+  <div class="meta">Opdateret {{ opdateret }} · næste {{ naeste }}
+    <span class="kilde-ok{% if res.kilder_fejl %} fejl{% endif %}">{{ res.kilder_ok|length }} af {{ antal_kilder }} kilder</span>
+  </div>
+</header>
+<main>
+  {% set fd = res.fokusdag %}
+  <section class="kort" aria-labelledby="anb-h">
+    <h2 id="anb-h">Anbefaling <small>– {{ res.dage[fd].label|lower }}, {{ res.dage[fd].tekst }}</small></h2>
+    <ul class="anb">
+    {% for a in res.anbefalinger %}
+      <li class="{{ a.type }}"><span class="ik" aria-hidden="true">{{ {'god':'✔','advarsel':'⚠','info':'ℹ'}[a.type] }}</span><span>{{ a.tekst }}</span></li>
+    {% endfor %}
+    </ul>
+  </section>
+
+  <nav class="faner" role="tablist">
+  {% for d in res.dage %}
+    <button role="tab" data-dag="{{ loop.index0 }}" aria-selected="{{ 'true' if loop.index0 == fd else 'false' }}">{{ d.label }}<small>{{ d.tekst }}</small></button>
+  {% endfor %}
+  </nav>
+
+  {% for d in res.dage %}{% set di = loop.index0 %}
+  <div class="dag" id="dag-{{ di }}" {% if di != fd %}hidden{% endif %}>
+    <div class="grid2">
+      <section class="kort">
+        <h2>Kort <small>– {{ d.label|lower }}</small></h2>
+        <svg class="dk" viewBox="-6 0 296 330" role="img" aria-label="Danmarkskort med status pr. landsdel">
+        {% for r in res.regioner %}{% set o = r.dage[di].oversigt %}
+          <a href="#r-{{ di }}-{{ r.id }}" aria-label="{{ r.navn }}: {{ STATUS_TEKST[o.status] }}">
+            <path d="{{ kort.regioner[r.id] }}" fill="{{ FARVER[o.status] }}"><title>{{ r.navn }}: {{ STATUS_TEKST[o.status] }}</title></path>
+          </a>
+        {% endfor %}
+        {% for r in res.regioner %}{% set o = r.dage[di].oversigt %}{% set c = kort.centre[r.id] %}
+          {% if o.status %}
+          <text x="{{ c[0] }}" y="{{ c[1] - 3 }}" class="navn">{{ r.kort }}</text>
+          <text x="{{ c[0] }}" y="{{ c[1] + 8 }}" class="tal">{{ o.tmax|dk }}° · {{ o.stoed_max|dk }} m/s{% if o.regnrisiko_max >= 25 %} · ☂{{ o.regnrisiko_max }}%{% endif %}</text>
+          {% endif %}
+        {% endfor %}
+        </svg>
+        <div class="forklaring">
+          <span><i class="prik" style="background:var(--groen)"></i>Godt (7+ gode timer)</span>
+          <span><i class="prik" style="background:var(--gul)"></i>Pas på</span>
+          <span><i class="prik" style="background:var(--roed)"></i>Stop / dårligt</span>
+        </div>
+      </section>
+
+      <section class="kort">
+        <h2>Landsdele <small>– bedst først</small></h2>
+        <div class="liste">
+        {% for r in res.regioner|sort(attribute='dage.' ~ di ~ '.oversigt.score', reverse=true) if r.dage[di].oversigt.status %}{% set o = r.dage[di].oversigt %}
+          <a class="rk" href="#r-{{ di }}-{{ r.id }}">
+            <span class="bar" style="background:{{ FARVER[o.status] }}"></span>
+            <span><b>{{ r.navn }}</b>
+              <span class="sm">
+              {%- if o.vindue and o.vindue[1] - o.vindue[0] >= 1 %}Godt kl. {{ '%02d'|format(o.vindue[0]) }}–{{ '%02d'|format(o.vindue[1] + 1) }}
+              {%- elif o.vindue_ikke_roed %}Brugbart kl. {{ '%02d'|format(o.vindue_ikke_roed[0]) }}–{{ '%02d'|format(o.vindue_ikke_roed[1] + 1) }}
+              {%- else %}Ingen gode timer{% endif %}
+               · {{ o.tmin|dk }} til {{ o.tmax|dk }} °C · stød {{ o.stoed_max|dk }} m/s · regn {{ o.regn_sum|dk(1) }} mm</span></span>
+            <span class="st">{{ o.groenne }}/{{ o.n }}<br><span class="sm">gode t.</span></span>
+          </a>
+        {% endfor %}
+        </div>
+      </section>
+    </div>
+
+    <section class="kort">
+      <h2>Time for time <small>– kl. {{ '%02d'|format(cfg.arbejdsdag.fra) }}–{{ '%02d'|format(cfg.arbejdsdag.til + 1) }}, temperatur i feltet</small></h2>
+      <div class="tabel-wrap">
+      <table class="timer">
+        <thead><tr><th class="reg">Landsdel</th>{% for h in range(cfg.arbejdsdag.fra, cfg.arbejdsdag.til + 1) %}<th>{{ '%02d'|format(h) }}</th>{% endfor %}</tr></thead>
+        <tbody>
+        {% for r in res.regioner %}
+          <tr><th class="reg">{{ r.kort }}</th>
+          {% for t in r.dage[di].timer %}
+            {% if t.n %}
+            <td class="{{ t.status }}{% if t.forbi %} forbi{% endif %}" style="background:{{ FARVER[t.status] }}" title="kl. {{ '%02d'|format(t.time) }}: {{ t.temp|dk(1) }} °C, vind {{ t.vind|dk }} (stød {{ t.stoed|dk }}) m/s, regn {{ t.regn|dk(1) }} mm, regnrisiko {{ t.regnrisiko }} %, {{ t.n }} kilder">{{ t.temp|dk }}°<small>{% for a in t.aarsager %}{{ SYMBOL[a] }}{% endfor %}{% if not t.aarsager %}&nbsp;{% endif %}</small></td>
+            {% else %}<td style="background:var(--ingen)">–</td>{% endif %}
+          {% endfor %}
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      <div class="forklaring"><span>☂ regn</span><span>≋ vindstød</span><span>❄ kulde/frost</span><span>Falmede felter er passeret</span></div>
+    </section>
+
+    <section class="kort">
+      <h2>Detaljer og kilder <small>– tryk på en landsdel</small></h2>
+      {% for r in res.regioner %}{% set o = r.dage[di].oversigt %}
+      <details class="reg" id="r-{{ di }}-{{ r.id }}">
+        <summary><span><i class="prik" style="background:{{ FARVER[o.status] }}"></i>{{ r.navn }}</span>
+          {% if o.status %}<span class="badge {{ o.enighed }}">Enighed: {{ ENIGHED[o.enighed] }}</span>{% endif %}</summary>
+        <div class="ind">
+          {% if o.status %}
+          <p class="sm" style="margin:0 0 8px;color:var(--svag);font-size:13.5px">Målepunkter: {{ r.punkter|join(', ') }}. Værdierne er medianen af kilderne. For vind og regn bruges det værste punkt.</p>
+          <table class="k">
+            <thead><tr><th>Kilde</th><th>Regn i arbejdstid</th><th>Maks. stød</th><th>Maks. temp.</th></tr></thead>
+            <tbody>
+            {% for k, v in o.per_kilde.items() %}
+              <tr><td>{{ KILDER[k].navn }} <span class="badge">{{ KILDER[k].model }}</span></td><td>{{ v.regn_sum|dk(1) }} mm</td><td>{{ v.stoed_max|dk }} m/s</td><td>{{ v.tmax|dk(1) }} °C</td></tr>
+            {% endfor %}
+            {% if not o.per_kilde %}<tr><td colspan="4">Ingen kilder dækker hele dagen endnu.</td></tr>{% endif %}
+            </tbody>
+          </table>
+          <table class="k" style="margin-top:10px">
+            <thead><tr><th>Kl.</th><th>Temp.</th><th>Vind (stød)</th><th>Regn</th><th>Regnrisiko</th><th>Kilder</th></tr></thead>
+            <tbody>
+            {% for t in r.dage[di].timer if t.n %}
+              <tr><td><i class="prik" style="background:{{ FARVER[t.status] }}"></i>{{ '%02d'|format(t.time) }}</td><td>{{ t.temp|dk(1) }} °C</td><td>{{ t.vind|dk }} ({{ t.stoed|dk }}) m/s</td><td>{{ t.regn|dk(1) }} mm</td><td>{{ t.regnrisiko }} %</td><td>{{ t.n }}</td></tr>
+            {% endfor %}
+            </tbody>
+          </table>
+          {% else %}<p>Ingen prognosedata for denne dag.</p>{% endif %}
+        </div>
+      </details>
+      {% endfor %}
+    </section>
+  </div>
+  {% endfor %}
+</main>
+<footer>
+  <p><b>Sådan læses siden:</b> Rød = vindstød over {{ cfg.graenser.vindstoed_roed|dk }} m/s, regn fra {{ cfg.graenser.regn_roed|dk(1) }} mm/t eller frost under {{ cfg.graenser.temp_roed|dk }} °C.
+  Gul = vindstød fra {{ cfg.graenser.vindstoed_gul|dk }} m/s, let regn, mindst halvdelen af kilderne venter regn eller under {{ cfg.graenser.temp_gul|dk }} °C. Ellers grøn.
+  En landsdel er grøn med mindst 7 gode timer mellem kl. {{ '%02d'|format(cfg.arbejdsdag.fra) }} og {{ '%02d'|format(cfg.arbejdsdag.til + 1) }}.
+  Regnrisikoen er andelen af kilderne, der venter mindst {{ cfg.graenser.regn_chance|dk(1) }} mm i timen.</p>
+  <p><b>Kilder:</b> {% for k, v in KILDER.items() %}{{ v.navn }} ({{ v.model }}){% if k in res.kilder_fejl %} – <b>svarede ikke</b>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}.
+  Data fra DMI's frie data, MET Norway (CC BY 4.0) og <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0). Kortgrundlag: kommunegrænser via magnuslarsen/geoJSON-Danish-municipalities.
+  Prognoser er vejledende – tjek altid himlen og dmi.dk ved tvivl.</p>
+</footer>
+<script>
+(function(){
+  var knapper=document.querySelectorAll('nav.faner button');
+  function vis(i){
+    knapper.forEach(function(b){b.setAttribute('aria-selected',b.dataset.dag==i?'true':'false')});
+    document.querySelectorAll('.dag').forEach(function(d){d.hidden=d.id!=='dag-'+i});
+  }
+  knapper.forEach(function(b){b.addEventListener('click',function(){vis(b.dataset.dag)})});
+  function aabnHash(){
+    var m=location.hash.match(/^#r-(\d)-/);if(!m)return;
+    vis(m[1]);var el=document.getElementById(location.hash.slice(1));
+    if(el){el.open=true;el.scrollIntoView({block:'start'})}
+  }
+  window.addEventListener('hashchange',aabnHash);aabnHash();
+})();
+</script>
+</body>
+</html>

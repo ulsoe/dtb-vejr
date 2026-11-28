@@ -1,0 +1,120 @@
+from datetime import datetime, time, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pytest
+import yaml
+
+from dtb_vejr import analyse, byg
+
+ROD = Path(__file__).resolve().parent.parent
+UTC = ZoneInfo("UTC")
+
+
+@pytest.fixture
+def cfg():
+    return yaml.safe_load((ROD / "config.yaml").read_text(encoding="utf-8"))
+
+
+NU = datetime(2026, 11, 28, 5, 10, tzinfo=analyse.TZ)
+
+
+def lav_data(cfg, kilder=("dmi", "yr", "ecmwf", "icon"), vejr=None):
+    """Godt vejr overalt; vejr(kilde, region, lokal_time, dag) -> dict med ændringer."""
+    data = {}
+    for k in kilder:
+        data[k] = {}
+        for r in cfg["regioner"]:
+            for i in range(len(r["punkter"])):
+                serie = {}
+                for dag in range(3):
+                    d = NU.date() + timedelta(days=dag)
+                    for h in range(24):
+                        t = datetime.combine(d, time(h), analyse.TZ).astimezone(UTC)
+                        v = {"temp": 8.0, "vind": 4.0, "stoed": 7.0, "regn": 0.0}
+                        if vejr:
+                            v.update(vejr(k, r["id"], h, dag) or {})
+                        serie[t] = v
+                data[k][f"{r['id']}/{i}"] = serie
+    return data
+
+
+def region(res, rid, dag=0):
+    return next(r for r in res["regioner"] if r["id"] == rid)["dage"][dag]
+
+
+def test_godt_vejr_alle_groenne(cfg):
+    res = analyse.analyser(cfg, lav_data(cfg), {}, NU)
+    for r in res["regioner"]:
+        o = r["dage"][0]["oversigt"]
+        assert o["status"] == "groen" and o["groenne"] == 11
+        assert o["enighed"] == "hoej"
+    assert res["anbefalinger"][0]["tekst"].startswith("Bedst i dag")
+    assert any("hele landet" in a["tekst"] for a in res["anbefalinger"])
+
+
+@pytest.mark.parametrize("aendring,forventet", [
+    ({"stoed": 16.0}, "roed"), ({"stoed": 13.0}, "gul"),
+    ({"regn": 0.6}, "roed"), ({"regn": 0.2}, "gul"),
+    ({"temp": -1.0}, "roed"), ({"temp": 1.5}, "gul"),
+])
+def test_graenser(cfg, aendring, forventet):
+    data = lav_data(cfg, vejr=lambda k, r, h, d: aendring if r == "fyn" else None)
+    res = analyse.analyser(cfg, data, {}, NU)
+    assert {t["status"] for t in region(res, "fyn")["timer"]} == {forventet}
+    assert region(res, "nordjylland")["oversigt"]["status"] == "groen"
+
+
+def test_arbejdsvindue_og_regn_ankomst(cfg):
+    # Regn i Sydjylland fra kl. 12
+    data = lav_data(cfg, vejr=lambda k, r, h, d: {"regn": 2.0} if r == "sydjylland" and d == 0 and h >= 12 else None)
+    res = analyse.analyser(cfg, data, {}, NU)
+    o = region(res, "sydjylland")["oversigt"]
+    assert tuple(o["vindue"]) == (6, 11)
+    assert any("Regn når Sydjylland ca. kl. 12" in a["tekst"] for a in res["anbefalinger"])
+
+
+def test_uenige_kilder_og_median(cfg):
+    # Kun én kilde venter regn: median er tør, men enigheden falder
+    data = lav_data(cfg, vejr=lambda k, r, h, d: {"regn": 1.0} if k == "dmi" and r == "fyn" else None)
+    res = analyse.analyser(cfg, data, {}, NU)
+    fyn = region(res, "fyn")
+    assert fyn["timer"][0]["regnrisiko"] == 25
+    assert fyn["oversigt"]["enighed"] == "lav"
+    assert fyn["oversigt"]["status"] == "groen"
+
+
+def test_kilde_mangler(cfg):
+    data = lav_data(cfg, kilder=("yr", "ecmwf", "icon"))
+    res = analyse.analyser(cfg, data, {"dmi": "HTTP 503"}, NU)
+    assert res["kilder_ok"] == ["ecmwf", "icon", "yr"]
+    assert region(res, "fyn")["oversigt"]["kilder_n"] == 3
+
+
+def test_fokus_skifter_til_i_morgen_om_eftermiddagen(cfg):
+    res = analyse.analyser(cfg, lav_data(cfg), {}, NU.replace(hour=15))
+    assert res["fokusdag"] == 1
+    assert res["anbefalinger"][0]["tekst"].startswith("Bedst i morgen")
+    assert region(res, "fyn")["timer"][0]["forbi"] is True
+
+
+def test_aendring_siden_sidst(cfg):
+    forrige = analyse.kompakt(analyse.analyser(cfg, lav_data(cfg), {}, NU))
+    data = lav_data(cfg, vejr=lambda k, r, h, d: {"stoed": 17.0} if r == "fyn" and d == 0 and h >= 10 else None)
+    res = analyse.analyser(cfg, data, {}, NU.replace(hour=10), forrige)
+    assert any(a["tekst"].startswith("Forværret siden kl. 05:10: Fyn") for a in res["anbefalinger"])
+
+
+def test_slot_time_sommer_og_vinter():
+    vinter = datetime(2026, 12, 1, 4, 30, tzinfo=UTC)
+    sommer = datetime(2026, 6, 1, 3, 30, tzinfo=UTC)
+    # Tidsplanen i vejr.yml: "40 2,3,7,8,12,13 * * *"
+    for t, forventet in ((vinter, [4, 5, 9, 10, 14, 15]), (sommer, [5, 6, 10, 11, 15, 16])):
+        assert [byg.slot_time(f"40 {h} * * *", t) for h in (2, 3, 7, 8, 12, 13)] == forventet
+
+
+def test_side_bygges(cfg, tmp_path):
+    byg.byg(cfg, NU, tmp_path, data=lav_data(cfg), fejl={})
+    html = (tmp_path / "index.html").read_text(encoding="utf-8")
+    assert "Bedst i dag" in html and "4 af 4 kilder" in html
+    assert (tmp_path / "data.json").exists()
