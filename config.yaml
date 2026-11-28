@@ -5,17 +5,27 @@ arbejdsdag:
   fra: 6     # første time der vurderes (kl. 06)
   til: 16    # sidste time der vurderes (kl. 16 = timen 16-17)
 
-# Statusgrænser for tagarbejde.
-# Rød = stop, gul = pas på, grøn = godt arbejdsvejr.
+# Statusgrænser for algebehandling og tagarbejde.
+# Grøn = tørt, mindst 4 °C og ikke for meget vind.
+# Rød  = meget regn, frost eller hård blæst.
+# Gul  = alt derimellem (let regn/byger, 0-4 °C, frisk vind).
 graenser:
-  vindstoed_roed: 15.0     # m/s
-  vindstoed_gul: 12.0      # m/s
-  regn_roed: 0.5           # mm pr. time
-  regn_gul: 0.1            # mm pr. time
-  temp_roed: 0.0           # °C – under dette er rød (frost, glatte tage)
-  temp_gul: 2.0            # °C – under dette er gul
-  impraegnering_temp: 5.0  # °C – mindst så varmt (og tørt) for imprægnering/maling
+  vindstoed_roed: 15.0     # m/s – hård blæst
+  vindstoed_gul: 12.0      # m/s – lidt vind er ok, herfra er det gult
+  regn_roed: 1.0           # mm pr. time – "meget regn"
+  regn_gul: 0.1            # mm pr. time – alt fra dryp og op er ikke tørvejr
+  temp_roed: 0.0           # °C – frostgrader
+  temp_gul: 4.0            # °C – grøn kræver mindst 4 °C
   regn_chance: 0.2         # mm pr. time – en kilde tæller som "regn" fra denne mængde
+
+# Holdene kører fra basen. Køretider står i assets/koretider.json (tools/koretider.py).
+base:
+  navn: Aulum
+  postnr: "7490"
+  lat: 56.265
+  lon: 8.787
+tidligste_afgang: "05:30"   # tidligste tidspunkt, holdene kører fra basen
+koretid_tillaeg: 10         # % ekstra på køretiden (varevogn, trafik, tanke op)
 
 # Kørsler (dansk tid). Bruges til teksten "næste opdatering".
 opdateringer: [5, 10, 15]

@@ -13,19 +13,22 @@
     {% endfor %}
   </td></tr>
   <tr><td style="padding:8px 20px 4px">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;border-collapse:collapse">
-      <tr style="color:#5b6773;font-size:12px"><td style="padding:6px 4px">Landsdel</td><td style="padding:6px 4px">Bedste tid</td><td style="padding:6px 4px;text-align:right">Temp.</td><td style="padding:6px 4px;text-align:right">Stød</td><td style="padding:6px 4px;text-align:right">Regn</td></tr>
-      {% for r in res.regioner|sort(attribute='dage.' ~ fd ~ '.oversigt.score', reverse=true) if r.dage[fd].oversigt.status %}{% set o = r.dage[fd].oversigt %}
-      <tr style="border-top:1px solid #dde2e8">
-        <td style="padding:8px 4px"><span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:{{ FARVER[o.status] }};margin-right:6px"></span><b>{{ r.kort }}</b></td>
-        <td style="padding:8px 4px">{% if o.vindue and o.vindue[1] - o.vindue[0] >= 1 %}{{ '%02d'|format(o.vindue[0]) }}–{{ '%02d'|format(o.vindue[1] + 1) }}{% elif o.vindue_ikke_roed %}({{ '%02d'|format(o.vindue_ikke_roed[0]) }}–{{ '%02d'|format(o.vindue_ikke_roed[1] + 1) }}){% else %}–{% endif %}</td>
-        <td style="padding:8px 4px;text-align:right">{{ o.tmin|dk }}/{{ o.tmax|dk }}°</td>
-        <td style="padding:8px 4px;text-align:right">{{ o.stoed_max|dk }} m/s</td>
-        <td style="padding:8px 4px;text-align:right">{{ o.regn_sum|dk(1) }} mm</td>
+    <div style="font-size:16px;font-weight:700;margin:6px 0 2px">Dagens ruter{% if res.base %} fra {{ res.base }}{% endif %} <span style="font-weight:400;color:#5b6773;font-size:13px">– bedst først</span></div>
+    {% for r in res.regioner|sort(attribute='dage.' ~ fd ~ '.oversigt.score', reverse=true) if r.dage[fd].oversigt.status %}{% set o = r.dage[fd].oversigt %}{% set k = o.koersel %}
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #dde2e8;font-size:14px">
+      <tr>
+        <td width="8" style="background:{{ FARVER[o.status] }};border-radius:3px">&nbsp;</td>
+        <td style="padding:9px 10px">
+          <div style="font-weight:700;font-size:15px">{{ r.navn }}</div>
+          <div style="font-weight:600">{{ o.forloeb }}</div>
+          <div style="color:#5b6773;font-size:13px">{{ o.tmin|dk }} til {{ o.tmax|dk }} °C · stød {{ o.stoed_max|dk }} m/s{% if o.regn_doegn is not none %} · døgn {{ o.regn_doegn|dk(1) }} mm{% endif %}{% if o.regnchance is not none %} · regnchance {{ o.regnchance }} %{% endif %}</div>
+          {% if k and res.base %}<div style="color:#14324a;font-weight:600;margin-top:2px">{% if k.ingen %}Ingen brugbare timer efter {{ k.korer }} kørsel{% else %}Kør {{ k.afgang }} → fremme {{ k.ankomst }} · {{ {'groen':'godt','toert':'tørt','gul':'byger'}[k.type] }} til {{ k.til }} <span style="font-weight:400;color:#5b6773">({{ k.korer }})</span>{% endif %}</div>{% endif %}
+        </td>
+        <td align="right" style="padding:9px 0;white-space:nowrap;vertical-align:top"><div style="font-weight:700;font-size:16px">{{ o.regn_sum|dk(1) }} mm</div><div style="color:#5b6773;font-size:11px">regn i arbejdstid</div></td>
       </tr>
-      {% endfor %}
     </table>
-    <div style="font-size:12px;color:#5b6773;padding:6px 4px">Tid i parentes = kun gult (pas på). Arbejdstid kl. {{ '%02d'|format(cfg.arbejdsdag.fra) }}–{{ '%02d'|format(cfg.arbejdsdag.til + 1) }}.</div>
+    {% endfor %}
+    <div style="font-size:12px;color:#5b6773;padding:8px 0">Grøn = tørt, mindst {{ cfg.graenser.temp_gul|dk }} °C og lidt vind. Gul = let regn, 0–4 °C eller frisk vind. Rød = meget regn, frost eller hård blæst. Arbejdstid kl. {{ '%02d'|format(cfg.arbejdsdag.fra) }}–{{ '%02d'|format(cfg.arbejdsdag.til + 1) }}{% if res.base %}, tidligste afgang kl. {{ cfg.tidligste_afgang }}{% endif %}.</div>
   </td></tr>
   {% if side_url %}
   <tr><td style="padding:12px 20px 20px" align="center">

@@ -82,7 +82,9 @@ def byg(cfg: dict, nu: datetime, ud: Path, data=None, fejl=None, forrige=None) -
         data, fejl = kilder.hent_alle(punkter)
     if not data:
         raise SystemExit("Ingen kilder svarede – siden opdateres ikke denne gang.")
-    res = analyse.analyser(cfg, data, fejl or {}, nu, forrige)
+    kt_fil = ROD / "assets" / "koretider.json"
+    koretider = json.loads(kt_fil.read_text(encoding="utf-8")) if kt_fil.exists() else None
+    res = analyse.analyser(cfg, data, fejl or {}, nu, forrige, koretider)
     kort = json.loads((ROD / "assets" / "danmark_regioner.json").read_text(encoding="utf-8"))
     nu_dk = nu.astimezone(analyse.TZ)
     ctx = dict(

@@ -7,14 +7,16 @@ from statistics import median
 from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("Europe/Copenhagen")
+UTC = ZoneInfo("UTC")
 UGEDAGE = ["mandag", "tirsdag", "onsdag", "torsdag", "fredag", "lørdag", "søndag"]
 MAANEDER = ["jan.", "feb.", "marts", "april", "maj", "juni", "juli", "aug.", "sep.", "okt.", "nov.", "dec."]
 GROEN, GUL, ROED = "groen", "gul", "roed"
-AARSAG = {"vind": "blæst", "regn": "regn", "kulde": "kulde"}
+AARSAG = {"vind": "hård blæst", "regn": "meget regn", "kulde": "frost"}
 
 
 # ---------------------------------------------------------------- hjælpere
 def status_for(temp, stoed, regn, regnrisiko, g) -> tuple[str, list[str]]:
+    """Grøn: tørt, mindst temp_gul °C, vind under vindstoed_gul. Rød: meget regn, frost, hård blæst."""
     roed, gul = [], []
     if stoed is not None:
         if stoed > g["vindstoed_roed"]:
@@ -39,7 +41,7 @@ def status_for(temp, stoed, regn, regnrisiko, g) -> tuple[str, list[str]]:
 
 
 def laengste(timer: list[dict], ok) -> tuple[int, int] | None:
-    """Længste sammenhængende periode (start, slut inkl.) hvor ok(time) er sand."""
+    """Længste sammenhængende periode (første time, sidste time inkl.) hvor ok(time) er sand."""
     bedst, start = None, None
     for i, t in enumerate(timer + [None]):
         if t is not None and ok(t):
@@ -71,19 +73,37 @@ def kl(h: int) -> str:
     return f"{h:02d}"
 
 
+def hhmm(minutter: int) -> str:
+    return f"{minutter // 60:02d}:{minutter % 60:02d}"
+
+
+def varighed(minutter: int) -> str:
+    t, m = divmod(int(minutter), 60)
+    if not t:
+        return f"{m} min"
+    return f"{t} t {m:02d} min" if m else f"{t} t"
+
+
+def mm(x: float) -> str:
+    return f"{x:.1f}".replace(".", ",") + " mm"
+
+
 # ---------------------------------------------------------------- sammenlægning
 def _region_kilde_time(data, kilde, punkt_ids, t_utc):
-    """En kildes værdi for regionen i én time: værste punkt (middeltemp, maks vind/regn)."""
+    """En kildes værdi for regionen i én time.
+    Status bruger det værste punkt (maks vind/regn); nedbørssummer bruger gennemsnittet af punkterne."""
     vaerdier = [data[kilde].get(p, {}).get(t_utc) for p in punkt_ids]
     vaerdier = [v for v in vaerdier if v]
     if not vaerdier:
         return None
     temps = [v["temp"] for v in vaerdier if v["temp"] is not None]
+    regn = [(v["regn"] or 0) for v in vaerdier]
     return {
         "temp": round(sum(temps) / len(temps), 1) if temps else None,
         "vind": max((v["vind"] or 0) for v in vaerdier),
         "stoed": max((v["stoed"] or 0) for v in vaerdier),
-        "regn": max((v["regn"] or 0) for v in vaerdier),
+        "regn": max(regn),
+        "regn_snit": sum(regn) / len(regn),
     }
 
 
@@ -105,7 +125,80 @@ def enighed(per_kilde: dict) -> str:
     return "hoej"
 
 
-def analyser(cfg: dict, data: dict, fejl: dict, nu: datetime, forrige: dict | None = None) -> dict:
+def _er_vaad(t, g) -> bool:
+    return t["regn"] >= g["regn_gul"] or t["regnrisiko"] >= 50
+
+
+def forloeb(timer: list[dict], g: dict, til: int) -> str:
+    """Kort tekst om, hvordan regnen udvikler sig hen over arbejdsdagen."""
+    ts = [t for t in timer if t["n"] > 0]
+    if not ts:
+        return ""
+    segs = []  # (vaad, fra_time, til_time_eksklusiv)
+    for t in ts:
+        v = _er_vaad(t, g)
+        if segs and segs[-1][0] == v:
+            segs[-1][2] = t["time"] + 1
+        else:
+            segs.append([v, t["time"], t["time"] + 1])
+    if len(segs) == 1:
+        if segs[0][0]:
+            return "Regn eller byger hele dagen"
+        risiko = max(t["regnrisiko"] for t in ts)
+        return "Tørt hele dagen" + (" (lille risiko for byger)" if risiko >= 25 else "")
+    if len(segs) == 2:
+        skift = segs[1][1]
+        return f"Tørt til kl. {kl(skift)}, derefter regn" if not segs[0][0] else f"Regn til kl. {kl(skift)}, derefter tørt"
+    if len(segs) == 3:
+        a, b = segs[1][1], segs[1][2]
+        return f"Regn kl. {kl(a)}–{kl(b)}, ellers tørt" if segs[1][0] else f"Tørt kl. {kl(a)}–{kl(b)}, ellers regn"
+    toerre = [s for s in segs if not s[0] and s[2] - s[1] >= 2]
+    if toerre:
+        return "Skiftende byger – tørt kl. " + liste([f"{kl(s[1])}–{kl(s[2])}" for s in toerre])
+    return "Skiftende byger hele dagen"
+
+
+def koersel(timer: list[dict], d: date, cfg: dict, koretider: dict | None, pids: list[str], nu: datetime) -> dict | None:
+    """Hvornår skal holdet køre fra basen for at nå det bedste vindue i regionen?"""
+    if not koretider:
+        return None
+    minutter = [koretider["minutter"][p] for p in pids if p in koretider.get("minutter", {})]
+    if not minutter:
+        return None
+    korer = round(sum(minutter) / len(minutter) * (1 + cfg.get("koretid_tillaeg", 0) / 100))
+    th, tm = (int(x) for x in cfg.get("tidligste_afgang", "05:30").split(":"))
+    tidligst = th * 60 + tm
+    if d == nu.date():
+        nu_min = nu.hour * 60 + nu.minute
+        tidligst = max(tidligst, -(-nu_min // 15) * 15)  # rundet op til nærmeste kvarter
+    ankomst_tidligst = tidligst + korer
+    # En time tæller, hvis holdet er fremme senest en halv time inde i den
+    brugbare = [t for t in timer if t["n"] > 0 and t["time"] * 60 + 30 >= ankomst_tidligst]
+    ud = {"korer_min": korer, "korer": varighed(korer), "min_min": min(minutter), "max_min": max(minutter),
+          "groenne": sum(1 for t in brugbare if t["status"] == GROEN),
+          "gule": sum(1 for t in brugbare if t["status"] == GUL)}
+    g = cfg["graenser"]
+    # 1) grønt vindue, 2) tørt vindue (fx koldt men tørt), 3) ikke-rødt vindue med byger
+    vindue, typ = laengste(brugbare, lambda t: t["status"] == GROEN), GROEN
+    if not vindue or vindue[1] - vindue[0] < 1:
+        v2 = laengste(brugbare, lambda t: t["status"] != ROED and not _er_vaad(t, g))
+        vindue, typ = (v2, "toert") if v2 else (vindue, typ)
+    if not vindue:
+        v3 = laengste(brugbare, lambda t: t["status"] in (GROEN, GUL))
+        if v3:
+            vindue, typ = v3, GUL
+    if not vindue:
+        ud["ingen"] = True
+        return ud
+    start = max(vindue[0] * 60, ankomst_tidligst)
+    afgang = (start - korer) // 5 * 5
+    ud.update({"afgang": hhmm(afgang), "ankomst": hhmm(-(-(afgang + korer) // 5) * 5), "til": kl(vindue[1] + 1),
+               "type": typ, "timer": vindue[1] + 1 - start / 60})
+    return ud
+
+
+def analyser(cfg: dict, data: dict, fejl: dict, nu: datetime, forrige: dict | None = None,
+             koretider: dict | None = None) -> dict:
     nu = nu.astimezone(TZ)
     g = cfg["graenser"]
     fra, til = cfg["arbejdsdag"]["fra"], cfg["arbejdsdag"]["til"]
@@ -119,14 +212,17 @@ def analyser(cfg: dict, data: dict, fejl: dict, nu: datetime, forrige: dict | No
         r_ud = {"id": reg["id"], "navn": reg["navn"], "kort": reg.get("kort", reg["navn"]),
                 "punkter": [p["navn"] for p in reg["punkter"]], "dage": []}
         for d in datoer:
-            timer = []
-            for h in range(fra, til + 1):
-                t_utc = datetime.combine(d, time(h), TZ).astimezone(ZoneInfo("UTC"))
+            timer, doegn = [], {k: [] for k in kilder}
+            for h in range(24):
+                t_utc = datetime.combine(d, time(h), TZ).astimezone(UTC)
                 pr_kilde = {}
                 for k in kilder:
                     v = _region_kilde_time(data, k, pids, t_utc)
                     if v:
                         pr_kilde[k] = v
+                        doegn[k].append(v["regn_snit"])
+                if not fra <= h <= til:
+                    continue
                 n = len(pr_kilde)
                 if n == 0:
                     timer.append({"time": h, "n": 0, "status": None, "forbi": d == idag and h < nu.hour})
@@ -142,7 +238,14 @@ def analyser(cfg: dict, data: dict, fejl: dict, nu: datetime, forrige: dict | No
                     "regnrisiko": round(regnrisiko * 100), "status": st, "aarsager": aarsager,
                     "forbi": d == idag and h < nu.hour, "kilder": pr_kilde,
                 })
-            r_ud["dage"].append({"dato": d.isoformat(), "timer": timer, "oversigt": _oversigt(timer, kilder)})
+            # Døgnnedbør: kun kilder, der dækker næsten hele døgnet
+            doegn_sum = [sum(v) for v in doegn.values() if len(v) >= 20]
+            ov = _oversigt(timer, kilder, g)
+            ov["regn_doegn"] = round(median(doegn_sum), 1) if doegn_sum else None
+            ov["forloeb"] = forloeb(timer, g, til)
+            ov["koersel"] = koersel(timer, d, cfg, koretider, pids, nu)
+            ov["score"] = _score(ov)
+            r_ud["dage"].append({"dato": d.isoformat(), "timer": timer, "oversigt": ov})
         regioner.append(r_ud)
 
     dage = [{"dato": d.isoformat(), "label": dagnavn(d, i), "tekst": dato_tekst(d)} for i, d in enumerate(datoer)]
@@ -153,16 +256,17 @@ def analyser(cfg: dict, data: dict, fejl: dict, nu: datetime, forrige: dict | No
         "kilder_fejl": fejl,
         "dage": dage,
         "fokusdag": fokus,
+        "base": cfg.get("base", {}).get("navn") if koretider else None,
         "regioner": regioner,
     }
     res["anbefalinger"] = anbefalinger(res, cfg, forrige)
     return res
 
 
-def _oversigt(timer: list[dict], kilder: list[str]) -> dict:
+def _oversigt(timer: list[dict], kilder: list[str], g: dict) -> dict:
     gyldige = [t for t in timer if t["n"] > 0]
     if not gyldige:
-        return {"status": None, "n": 0, "score": -999}
+        return {"status": None, "n": 0}
     c = Counter(t["status"] for t in gyldige)
     groenne, gule, roede = c[GROEN], c[GUL], c[ROED]
     per_kilde = {}
@@ -170,7 +274,7 @@ def _oversigt(timer: list[dict], kilder: list[str]) -> dict:
         vs = [t["kilder"][k] for t in gyldige if k in t["kilder"]]
         if len(vs) >= 0.8 * len(gyldige):
             per_kilde[k] = {
-                "regn_sum": round(sum(v["regn"] for v in vs), 1),
+                "regn_sum": round(sum(v["regn_snit"] for v in vs), 1),
                 "stoed_max": round(max(v["stoed"] for v in vs), 1),
                 "tmax": round(max(v["temp"] for v in vs if v["temp"] is not None), 1),
             }
@@ -181,45 +285,51 @@ def _oversigt(timer: list[dict], kilder: list[str]) -> dict:
     else:
         status = ROED
     temps = [t["temp"] for t in gyldige if t["temp"] is not None]
-    regn_sum = round(sum(t["regn"] for t in gyldige), 1)
-    stoed_max = max(t["stoed"] for t in gyldige)
-    tmax = max(temps) if temps else 0
+    # Nedbør i arbejdstiden: median af kildernes summer (mere robust end summen af medianer)
+    summer = [v["regn_sum"] for v in per_kilde.values()]
+    regn_sum = round(median(summer), 1) if summer else round(sum(t["regn"] for t in gyldige), 1)
     aarsager = Counter(a for t in gyldige if t["status"] == ROED for a in t["aarsager"])
-    score = groenne * 2 + gule - regn_sum * 0.5 - max(0, stoed_max - 10) * 0.3 + min(tmax, 12) * 0.1
     return {
         "status": status, "groenne": groenne, "gule": gule, "roede": roede, "n": len(gyldige),
         "vindue": laengste(timer, lambda t: t["status"] == GROEN),
         "vindue_ikke_roed": laengste(timer, lambda t: t["status"] in (GROEN, GUL)),
-        "tmin": min(temps) if temps else None, "tmax": tmax,
-        "stoed_max": stoed_max, "regn_sum": regn_sum,
+        "tmin": min(temps) if temps else None, "tmax": max(temps) if temps else 0,
+        "stoed_max": max(t["stoed"] for t in gyldige), "regn_sum": regn_sum,
         "regnrisiko_max": max(t["regnrisiko"] for t in gyldige),
+        # Andel af kilderne, der venter mindst 0,5 mm i arbejdstiden
+        "regnchance": round(100 * sum(1 for s in summer if s >= 0.5) / len(summer)) if summer else None,
         "hovedaarsag": aarsager.most_common(1)[0][0] if aarsager else None,
         "enighed": enighed(per_kilde), "per_kilde": per_kilde,
-        "kilder_n": max(t["n"] for t in gyldige), "score": round(score, 1),
+        "kilder_n": max(t["n"] for t in gyldige),
     }
 
 
+def _score(ov: dict) -> float:
+    """Hvor godt er dagen til algebehandling – inkl. køretid fra basen, hvis den kendes."""
+    if not ov.get("status"):
+        return -999
+    k = ov.get("koersel")
+    groenne, gule = (k["groenne"], k["gule"]) if k else (ov["groenne"], ov["gule"])
+    score = (groenne * 2 + gule * 0.5 - ov["regn_sum"] * 0.7 - max(0, ov["stoed_max"] - 12) * 0.3
+             + min(ov["tmax"], 10) * 0.1)
+    return round(score, 1)
+
+
 # ---------------------------------------------------------------- anbefalinger
-def _beskriv(ov: dict, fra: int, til: int) -> str:
-    dele = []
-    v = ov.get("vindue")
-    if v and v == (fra, til):
-        dele.append("godt arbejdsvejr hele dagen")
-    elif v and v[1] - v[0] >= 2:
-        dele.append(f"bedst kl. {kl(v[0])}–{kl(v[1] + 1)}")
-    elif ov.get("vindue_ikke_roed"):
-        v2 = ov["vindue_ikke_roed"]
-        dele.append(f"brugbart kl. {kl(v2[0])}–{kl(v2[1] + 1)}")
-    dele.append(f"op til {ov['tmax']:.0f} °C")
-    dele.append(f"vindstød op til {ov['stoed_max']:.0f} m/s")
-    dele.append("tørt" if ov["regnrisiko_max"] < 25 and ov["regn_sum"] < 0.3 else f"regnrisiko op til {ov['regnrisiko_max']} %")
-    return ", ".join(dele)
+def _rute(ov: dict, base: str | None) -> str:
+    k = ov.get("koersel")
+    if not k or not base:
+        return ""
+    if k.get("ingen"):
+        return f" Ingen brugbare timer efter {k['korer']} kørsel fra {base}."
+    godt = {GROEN: "godt vejr", "toert": "tørt", GUL: "brugbart (byger)"}[k["type"]]
+    return f" Kør fra {base} kl. {k['afgang']} (ca. {k['korer']}), fremme {k['ankomst']}, {godt} til kl. {k['til']}."
 
 
 def anbefalinger(res: dict, cfg: dict, forrige: dict | None) -> list[dict]:
     g = cfg["graenser"]
-    fra, til = cfg["arbejdsdag"]["fra"], cfg["arbejdsdag"]["til"]
     fd = res["fokusdag"]
+    base = res.get("base")
     dagtekst = res["dage"][fd]["label"].lower()
     regs = [(r, r["dage"][fd]) for r in res["regioner"] if r["dage"][fd]["oversigt"].get("status")]
     if not regs:
@@ -229,23 +339,46 @@ def anbefalinger(res: dict, cfg: dict, forrige: dict | None) -> list[dict]:
     def tilfoej(prioritet, typ, tekst):
         fund.append({"prioritet": prioritet, "type": typ, "tekst": tekst})
 
-    # 1) Bedste region(er)
+    def temp_tekst(o):
+        def gr(x):
+            return f"{x:.0f}".replace("-", "−")
+        return f"{gr(o['tmin'])} til {gr(o['tmax'])} °C" if o["tmin"] is not None else ""
+
+    # 1) Bedste sted at køre hen (vejr gennem hele dagen + køretid)
     sorteret = sorted(regs, key=lambda x: x[1]["oversigt"]["score"], reverse=True)
     top_r, top_d = sorteret[0]
+    o = top_d["oversigt"]
     alle_groenne = all(d["oversigt"]["status"] == GROEN for _, d in regs)
-    if alle_groenne:
-        tilfoej(98, "god", f"Godt arbejdsvejr i hele landet {dagtekst}.")
-    naeste = [r["navn"] for r, d in sorteret[1:3] if d["oversigt"]["score"] >= top_d["oversigt"]["score"] - 1.5]
-    navne = liste([top_r["navn"]] + naeste)
-    tilfoej(100, "god" if top_d["oversigt"]["status"] != ROED else "info",
-            f"Bedst {dagtekst}: {navne} – {_beskriv(top_d['oversigt'], fra, til)}.")
+    doegn = f", ca. {mm(o['regn_doegn'])} i døgnet" if o.get("regn_doegn") is not None else ""
+    tilfoej(100, "god" if o["status"] != ROED else "info",
+            f"Bedst {dagtekst}: {top_r['navn']} – {o['forloeb'].lower()}, {temp_tekst(o)}, "
+            f"vindstød op til {o['stoed_max']:.0f} m/s{doegn}.{_rute(o, base)}")
 
-    # 2) Regioner der bør undgås
+    # 2) Mindst regn i løbet af arbejdsdagen
+    toerst = sorted(regs, key=lambda x: (x[1]["oversigt"]["regn_sum"], -x[1]["oversigt"]["score"]))
+    if all(d["oversigt"]["regn_sum"] < 0.2 for _, d in regs):
+        tilfoej(97, "god", f"Tørvejr i hele landet {dagtekst} i arbejdstiden.")
+    else:
+        tre = [f"{r['navn']} {mm(d['oversigt']['regn_sum'])}" for r, d in toerst[:3]]
+        vaadest = toerst[-1]
+        tilfoej(96, "info", f"Mindst regn kl. {kl(cfg['arbejdsdag']['fra'])}–{kl(cfg['arbejdsdag']['til'] + 1)}: "
+                f"{liste(tre)}. Mest: {vaadest[0]['navn']} {mm(vaadest[1]['oversigt']['regn_sum'])}.")
+
+    # 3) Lokalt – den landsdel basen ligger i (kortest køretid)
+    if base:
+        lokal = min(regs, key=lambda x: (x[1]["oversigt"].get("koersel") or {}).get("korer_min", 9999))
+        if lokal[0]["id"] != top_r["id"]:
+            lo = lokal[1]["oversigt"]
+            tilfoej(93, "info", f"Tæt på {base} ({lokal[0]['navn']}): {lo['forloeb'].lower()}, "
+                    f"{mm(lo['regn_sum'])} i arbejdstiden.{_rute(lo, base)}")
+
+    # 4) Landsdele der bør undgås
     roede = [(r, d) for r, d in regs if d["oversigt"]["status"] == ROED]
     if roede and not alle_groenne:
         if len(roede) == len(regs):
-            grunde = Counter(d["oversigt"]["hovedaarsag"] for _, d in roede).most_common(1)[0][0]
-            tilfoej(95, "advarsel", f"Svær dag i hele landet {dagtekst} – mest pga. {AARSAG.get(grunde, grunde)}. Vælg opgaver med kort tid på taget.")
+            grund = Counter(d["oversigt"]["hovedaarsag"] for _, d in roede).most_common(1)[0][0]
+            tilfoej(95, "advarsel", f"Svær dag i hele landet {dagtekst} – mest pga. {AARSAG.get(grund, 'vejret')}. "
+                    "Vælg opgaver med kort tid på taget.")
         else:
             pr_aarsag = {}
             for r, d in roede:
@@ -255,14 +388,14 @@ def anbefalinger(res: dict, cfg: dict, forrige: dict | None) -> list[dict]:
                 if aarsag == "vind":
                     ekstra = f" (stød op til {max(d['oversigt']['stoed_max'] for _, d in lst):.0f} m/s)"
                 elif aarsag == "regn":
-                    ekstra = f" (op til {max(d['oversigt']['regn_sum'] for _, d in lst):.0f} mm i arbejdstiden)"
-                tilfoej(90, "advarsel", f"Undgå {liste([r['navn'] for r, _ in lst])} – {AARSAG.get(aarsag, aarsag)}{ekstra}.")
+                    ekstra = f" (op til {mm(max(d['oversigt']['regn_sum'] for _, d in lst))} i arbejdstiden)"
+                tilfoej(90, "advarsel", f"Undgå {liste([r['navn'] for r, _ in lst])} – {AARSAG.get(aarsag, 'vejret')}{ekstra}.")
 
-    # 3) Regn der kommer ind / 4) opklaring
+    # 5) Regn der kommer ind / opklaring
     ankomst, opklaring = {}, {}
     for r, d in regs:
         timer = [t for t in d["timer"] if t["n"] > 0]
-        vaad = [t["regn"] >= g["regn_roed"] or t["regnrisiko"] >= 50 for t in timer]
+        vaad = [t["regn"] >= g["regn_gul"] and t["regnrisiko"] >= 50 for t in timer]
         if len(vaad) < 4:
             continue
         if not any(vaad[:2]):
@@ -276,49 +409,33 @@ def anbefalinger(res: dict, cfg: dict, forrige: dict | None) -> list[dict]:
                     opklaring.setdefault(timer[i]["time"], []).append(r["navn"])
                     break
     for h, navne_r in sorted(ankomst.items())[:2]:
-        tilfoej(85, "advarsel", f"Regn når {liste(navne_r)} ca. kl. {kl(h)} – læg tagarbejdet før.")
+        tilfoej(85, "advarsel", f"Regn når {liste(navne_r)} ca. kl. {kl(h)} – læg algebehandlingen før.")
     for h, navne_r in sorted(opklaring.items())[:2]:
-        tilfoej(72, "info", f"{liste(navne_r)} tørrer op fra ca. kl. {kl(h)}.")
+        tilfoej(74, "info", f"{liste(navne_r)} tørrer op fra ca. kl. {kl(h)}.")
 
-    # 5) Frost om morgenen (glatte tage)
+    # 6) Frost om morgenen (glatte tage)
     frost = {}
     for r, d in regs:
-        morgen = [t for t in d["timer"] if t["n"] > 0 and t["time"] <= fra + 3]
-        if morgen and min(t["temp"] for t in morgen if t["temp"] is not None) < 0.5:
-            op = next((t["time"] for t in d["timer"] if t["n"] > 0 and t["temp"] is not None and t["temp"] >= 1.0), None)
-            frost[r["navn"]] = op
+        morgen = [t for t in d["timer"] if t["n"] > 0 and t["temp"] is not None and t["time"] <= cfg["arbejdsdag"]["fra"] + 3]
+        if morgen and min(t["temp"] for t in morgen) < 0.5:
+            frost[r["navn"]] = next((t["time"] for t in d["timer"] if t["n"] > 0 and t["temp"] is not None and t["temp"] >= 1.0), None)
     if frost:
-        op_tider = [h for h in frost.values() if h is not None]
-        hvornaar = f" indtil ca. kl. {kl(max(op_tider))}" if op_tider and len(op_tider) == len(frost) else " det meste af dagen"
+        op = [h for h in frost.values() if h is not None]
+        hvornaar = f" indtil ca. kl. {kl(max(op))}" if op and len(op) == len(frost) else " det meste af dagen"
         tilfoej(82, "advarsel", f"Frost om morgenen i {liste(list(frost))} – risiko for glatte tage{hvornaar}.")
 
-    # 5b) Imprægnering/maling kræver varme og tørvejr
-    imp = g.get("impraegnering_temp")
-    if imp is not None:
-        mulige = []
-        for r, d in regs:
-            v = laengste(d["timer"], lambda t: t["n"] > 0 and t["temp"] is not None and t["temp"] >= imp
-                         and t["regn"] < g["regn_gul"] and t["regnrisiko"] < 50)
-            if v and v[1] - v[0] >= 2:
-                mulige.append((r["navn"], v))
-        if not mulige:
-            tilfoej(70, "info", f"For koldt eller vådt til imprægnering og maling {dagtekst} (kræver mindst {imp:.0f} °C og tørvejr).")
-        elif len(mulige) < len(regs):
-            tekst = liste([f"{n} (kl. {kl(v[0])}–{kl(v[1] + 1)})" for n, v in mulige[:3]])
-            tilfoej(70, "info", f"Imprægnering og maling er kun mulig i {tekst}.")
-
-    # 6) Ændring siden sidste kørsel
+    # 7) Ændring siden sidste kørsel
     if forrige:
         dato = res["dage"][fd]["dato"]
         gamle = {}
         for r in forrige.get("regioner", []):
             for d in r.get("dage", []):
                 if d.get("dato") == dato and d.get("oversigt", {}).get("status"):
-                    gamle[r["id"]] = d["oversigt"]["groenne"]
+                    gamle[r["id"]] = d["oversigt"]
         bedre, vaerre = [], []
         for r, d in regs:
             if r["id"] in gamle:
-                diff = d["oversigt"]["groenne"] - gamle[r["id"]]
+                diff = d["oversigt"]["groenne"] - gamle[r["id"]]["groenne"]
                 if diff >= 3:
                     bedre.append((r["navn"], diff))
                 elif diff <= -3:
@@ -329,12 +446,12 @@ def anbefalinger(res: dict, cfg: dict, forrige: dict | None) -> list[dict]:
         if bedre:
             tilfoej(76, "god", f"Bedre siden kl. {kl_f}: {liste([n for n, _ in bedre])} har fået {max(x for _, x in bedre)} gode timer mere.")
 
-    # 7) Usikkerhed
+    # 8) Usikkerhed
     usikre = [r["navn"] for r, d in regs if d["oversigt"]["enighed"] == "lav"]
     if usikre:
-        tilfoej(62, "info", f"Kilderne er uenige om {liste(usikre)} – se de enkelte prognoser og tjek ved næste opdatering.")
+        tilfoej(62, "info", f"Kilderne er uenige om regnen i {liste(usikre)} – se de enkelte prognoser og tjek ved næste opdatering.")
 
-    # 8) I morgen bedre end i dag
+    # 9) I morgen bedre eller dårligere end i dag
     if fd == 0 and len(res["dage"]) > 1:
         i_dag = sum(d["oversigt"]["score"] for _, d in regs) / len(regs)
         imorgen = [(r, r["dage"][1]["oversigt"]) for r in res["regioner"] if r["dage"][1]["oversigt"].get("status")]
@@ -347,7 +464,7 @@ def anbefalinger(res: dict, cfg: dict, forrige: dict | None) -> list[dict]:
                 tilfoej(66, "info", "I morgen ser dårligere ud – få det vigtigste lavet i dag.")
 
     fund.sort(key=lambda f: f["prioritet"], reverse=True)
-    return fund[:4]
+    return fund[:5]
 
 
 def kompakt(res: dict) -> dict:
@@ -356,7 +473,7 @@ def kompakt(res: dict) -> dict:
         "genereret": res["genereret"],
         "regioner": [
             {"id": r["id"], "dage": [{"dato": d["dato"], "oversigt": {
-                k: d["oversigt"].get(k) for k in ("status", "groenne", "score", "regn_sum", "stoed_max")}}
+                k: d["oversigt"].get(k) for k in ("status", "groenne", "score", "regn_sum", "regn_doegn", "stoed_max")}}
                 for d in r["dage"]]}
             for r in res["regioner"]
         ],

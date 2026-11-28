@@ -44,7 +44,7 @@ svg.dk path{stroke:#fff;stroke-width:.9;stroke-linejoin:round}
 svg.dk a:hover path,svg.dk a:focus path{stroke:var(--navy);stroke-width:1.6}
 svg.dk text{paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round;fill:#14202b;text-anchor:middle;pointer-events:none}
 svg.dk .navn{font-size:11px;font-weight:700}
-svg.dk .tal{font-size:9.5px;font-weight:600}
+svg.dk .tal{font-size:9px;font-weight:600}
 .forklaring{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--svag);margin-top:8px}
 .prik{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:4px}
 .liste{display:flex;flex-direction:column;gap:8px}
@@ -52,7 +52,11 @@ svg.dk .tal{font-size:9.5px;font-weight:600}
 .rk .bar{width:10px;align-self:stretch;border-radius:4px}
 .rk b{display:block}
 .rk .sm{font-size:13.5px;color:var(--svag)}
-.rk .st{font-weight:700;font-size:14px;text-align:right}
+.rk .st{font-weight:700;font-size:15px;text-align:right;line-height:1.15}
+.rk .forl{display:block;font-size:14.5px;font-weight:600;margin:1px 0}
+.rk .sm{display:block}
+.rk .rute{display:block;font-size:14px;margin-top:3px;color:var(--navy);font-weight:600}
+.rk .rute .sm{display:inline;font-weight:400}
 .tabel-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
 table.timer{border-collapse:separate;border-spacing:2px;width:100%;font-size:12.5px;table-layout:fixed}
 table.timer th{font-weight:600;color:var(--svag);font-size:12px;padding:2px}
@@ -117,30 +121,29 @@ footer a{color:inherit}
         {% for r in res.regioner %}{% set o = r.dage[di].oversigt %}{% set c = kort.centre[r.id] %}
           {% if o.status %}
           <text x="{{ c[0] }}" y="{{ c[1] - 3 }}" class="navn">{{ r.kort }}</text>
-          <text x="{{ c[0] }}" y="{{ c[1] + 8 }}" class="tal">{{ o.tmax|dk }}° · {{ o.stoed_max|dk }} m/s{% if o.regnrisiko_max >= 25 %} · ☂{{ o.regnrisiko_max }}%{% endif %}</text>
+          <text x="{{ c[0] }}" y="{{ c[1] + 8 }}" class="tal">{{ o.tmax|dk }}° · {{ o.stoed_max|dk }} m/s · ☂{{ (o.regn_doegn if o.regn_doegn is not none else o.regn_sum)|dk(1) }}</text>
           {% endif %}
         {% endfor %}
         </svg>
         <div class="forklaring">
-          <span><i class="prik" style="background:var(--groen)"></i>Godt (7+ gode timer)</span>
-          <span><i class="prik" style="background:var(--gul)"></i>Pas på</span>
-          <span><i class="prik" style="background:var(--roed)"></i>Stop / dårligt</span>
+          <span><i class="prik" style="background:var(--groen)"></i>Godt: tørt, 4 °C+, lidt vind</span>
+          <span><i class="prik" style="background:var(--gul)"></i>Let regn/byger, 0–4 °C, frisk vind</span>
+          <span><i class="prik" style="background:var(--roed)"></i>Meget regn, frost eller hård blæst</span>
         </div>
       </section>
 
       <section class="kort">
-        <h2>Landsdele <small>– bedst først</small></h2>
+        <h2>Landsdele <small>– bedst først{% if res.base %}, inkl. køretid fra {{ res.base }}{% endif %}</small></h2>
         <div class="liste">
-        {% for r in res.regioner|sort(attribute='dage.' ~ di ~ '.oversigt.score', reverse=true) if r.dage[di].oversigt.status %}{% set o = r.dage[di].oversigt %}
+        {% for r in res.regioner|sort(attribute='dage.' ~ di ~ '.oversigt.score', reverse=true) if r.dage[di].oversigt.status %}{% set o = r.dage[di].oversigt %}{% set k = o.koersel %}
           <a class="rk" href="#r-{{ di }}-{{ r.id }}">
             <span class="bar" style="background:{{ FARVER[o.status] }}"></span>
             <span><b>{{ r.navn }}</b>
-              <span class="sm">
-              {%- if o.vindue and o.vindue[1] - o.vindue[0] >= 1 %}Godt kl. {{ '%02d'|format(o.vindue[0]) }}–{{ '%02d'|format(o.vindue[1] + 1) }}
-              {%- elif o.vindue_ikke_roed %}Brugbart kl. {{ '%02d'|format(o.vindue_ikke_roed[0]) }}–{{ '%02d'|format(o.vindue_ikke_roed[1] + 1) }}
-              {%- else %}Ingen gode timer{% endif %}
-               · {{ o.tmin|dk }} til {{ o.tmax|dk }} °C · stød {{ o.stoed_max|dk }} m/s · regn {{ o.regn_sum|dk(1) }} mm</span></span>
-            <span class="st">{{ o.groenne }}/{{ o.n }}<br><span class="sm">gode t.</span></span>
+              <span class="forl">{{ o.forloeb }}</span>
+              <span class="sm">{{ o.tmin|dk }} til {{ o.tmax|dk }} °C · stød {{ o.stoed_max|dk }} m/s{% if o.regn_doegn is not none %} · døgn {{ o.regn_doegn|dk(1) }} mm{% endif %}{% if o.regnchance is not none %} · regnchance {{ o.regnchance }} %{% endif %}</span>
+              {% if k and res.base %}<span class="rute">{% if k.ingen %}Ingen brugbare timer efter {{ k.korer }} kørsel{% else %}Kør {{ k.afgang }} → fremme {{ k.ankomst }} · {{ {'groen':'godt','toert':'tørt','gul':'byger'}[k.type] }} til {{ k.til }} <span class="sm">({{ k.korer }})</span>{% endif %}</span>{% endif %}
+            </span>
+            <span class="st">{{ o.regn_sum|dk(1) }} mm<br><span class="sm">regn i<br>arbejdstid</span></span>
           </a>
         {% endfor %}
         </div>
@@ -157,7 +160,7 @@ footer a{color:inherit}
           <tr><th class="reg">{{ r.kort }}</th>
           {% for t in r.dage[di].timer %}
             {% if t.n %}
-            <td class="{{ t.status }}{% if t.forbi %} forbi{% endif %}" style="background:{{ FARVER[t.status] }}" title="kl. {{ '%02d'|format(t.time) }}: {{ t.temp|dk(1) }} °C, vind {{ t.vind|dk }} (stød {{ t.stoed|dk }}) m/s, regn {{ t.regn|dk(1) }} mm, regnrisiko {{ t.regnrisiko }} %, {{ t.n }} kilder">{{ t.temp|dk }}°<small>{% for a in t.aarsager %}{{ SYMBOL[a] }}{% endfor %}{% if not t.aarsager %}&nbsp;{% endif %}</small></td>
+            <td class="{{ t.status }}{% if t.forbi %} forbi{% endif %}" style="background:{{ FARVER[t.status] }}" title="kl. {{ '%02d'|format(t.time) }}: {{ t.temp|dk(1) }} °C, vind {{ t.vind|dk }} (stød {{ t.stoed|dk }}) m/s, regn {{ t.regn|dk(1) }} mm, regnrisiko {{ t.regnrisiko }} %, {{ t.n }} kilder">{{ t.temp|dk }}°<small>{% if t.regn >= 0.1 %}☂{{ t.regn|dk(1) }}{% elif t.aarsager %}{% for a in t.aarsager %}{{ SYMBOL[a] }}{% endfor %}{% else %}&nbsp;{% endif %}</small></td>
             {% else %}<td style="background:var(--ingen)">–</td>{% endif %}
           {% endfor %}
           </tr>
@@ -203,10 +206,11 @@ footer a{color:inherit}
   {% endfor %}
 </main>
 <footer>
-  <p><b>Sådan læses siden:</b> Rød = vindstød over {{ cfg.graenser.vindstoed_roed|dk }} m/s, regn fra {{ cfg.graenser.regn_roed|dk(1) }} mm/t eller frost under {{ cfg.graenser.temp_roed|dk }} °C.
-  Gul = vindstød fra {{ cfg.graenser.vindstoed_gul|dk }} m/s, let regn, mindst halvdelen af kilderne venter regn eller under {{ cfg.graenser.temp_gul|dk }} °C. Ellers grøn.
+  <p><b>Sådan læses siden (algebehandling):</b> Grøn = tørvejr, mindst {{ cfg.graenser.temp_gul|dk }} °C og vindstød under {{ cfg.graenser.vindstoed_gul|dk }} m/s.
+  Rød = meget regn (fra {{ cfg.graenser.regn_roed|dk(1) }} mm i timen), frost (under {{ cfg.graenser.temp_roed|dk }} °C) eller hård blæst (stød over {{ cfg.graenser.vindstoed_roed|dk }} m/s). Gul = alt derimellem.
   En landsdel er grøn med mindst 7 gode timer mellem kl. {{ '%02d'|format(cfg.arbejdsdag.fra) }} og {{ '%02d'|format(cfg.arbejdsdag.til + 1) }}.
-  Regnrisikoen er andelen af kilderne, der venter mindst {{ cfg.graenser.regn_chance|dk(1) }} mm i timen.</p>
+  Tallet ved ☂ på kortet er den samlede nedbør i døgnet. Regnchancen er andelen af kilderne, der venter mindst 0,5 mm i arbejdstiden.
+  {% if res.base %}Køretider fra {{ res.base }} er beregnet med OpenStreetMap plus {{ cfg.koretid_tillaeg }} % og tidligste afgang kl. {{ cfg.tidligste_afgang }}.{% endif %}</p>
   <p><b>Kilder:</b> {% for k, v in KILDER.items() %}{{ v.navn }} ({{ v.model }}){% if k in res.kilder_fejl %} – <b>svarede ikke</b>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}.
   Data fra DMI's frie data, MET Norway (CC BY 4.0) og <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0). Kortgrundlag: kommunegrænser via magnuslarsen/geoJSON-Danish-municipalities.
   Prognoser er vejledende – tjek altid himlen og dmi.dk ved tvivl.</p>

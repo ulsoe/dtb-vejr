@@ -55,8 +55,8 @@ def test_godt_vejr_alle_groenne(cfg):
 
 @pytest.mark.parametrize("aendring,forventet", [
     ({"stoed": 16.0}, "roed"), ({"stoed": 13.0}, "gul"),
-    ({"regn": 0.6}, "roed"), ({"regn": 0.2}, "gul"),
-    ({"temp": -1.0}, "roed"), ({"temp": 1.5}, "gul"),
+    ({"regn": 1.2}, "roed"), ({"regn": 0.6}, "gul"), ({"regn": 0.2}, "gul"),
+    ({"temp": -1.0}, "roed"), ({"temp": 3.0}, "gul"), ({"stoed": 11.0}, "groen"),
 ])
 def test_graenser(cfg, aendring, forventet):
     data = lav_data(cfg, vejr=lambda k, r, h, d: aendring if r == "fyn" else None)
@@ -118,3 +118,45 @@ def test_side_bygges(cfg, tmp_path):
     html = (tmp_path / "index.html").read_text(encoding="utf-8")
     assert "Bedst i dag" in html and "4 af 4 kilder" in html
     assert (tmp_path / "data.json").exists()
+
+
+def test_forloeb_tekster(cfg):
+    g = cfg["graenser"]
+    def timer(vaade):
+        return [{"time": h, "n": 4, "regn": 1.0 if h in vaade else 0.0, "regnrisiko": 100 if h in vaade else 0}
+                for h in range(6, 17)]
+    assert analyse.forloeb(timer([]), g, 16) == "Tørt hele dagen"
+    assert analyse.forloeb(timer(range(12, 17)), g, 16) == "Tørt til kl. 12, derefter regn"
+    assert analyse.forloeb(timer(range(6, 10)), g, 16) == "Regn til kl. 10, derefter tørt"
+    assert analyse.forloeb(timer([10, 11]), g, 16) == "Regn kl. 10–12, ellers tørt"
+    assert analyse.forloeb(timer(range(6, 17)), g, 16) == "Regn eller byger hele dagen"
+
+
+KORETIDER = {"minutter": {"vestjylland/0": 20, "vestjylland/1": 20, "vestjylland/2": 20,
+                          "fyn/0": 100, "fyn/1": 100, "fyn/2": 100}}
+
+
+def test_afgang_fra_basen(cfg):
+    cfg["koretid_tillaeg"] = 0
+    # Fyn er først tørt fra kl. 10 -> kør kl. 08:20 for at være fremme 10:00
+    data = lav_data(cfg, vejr=lambda k, r, h, d: {"regn": 2.0} if r == "fyn" and h < 10 else None)
+    res = analyse.analyser(cfg, data, {}, NU, koretider=KORETIDER)
+    k = region(res, "fyn")["oversigt"]["koersel"]
+    assert (k["afgang"], k["ankomst"], k["til"], k["type"]) == ("08:20", "10:00", "17", "groen")
+    # Tæt på: fremme til arbejdsdagens start kl. 06
+    k = region(res, "vestjylland")["oversigt"]["koersel"]
+    assert (k["afgang"], k["ankomst"]) == ("05:40", "06:00")
+    assert any("Tæt på Aulum (Vestjylland)" in a["tekst"] and "kl. 05:40" in a["tekst"] for a in res["anbefalinger"])
+
+
+def test_lang_koersel_trækker_ned(cfg):
+    cfg["koretid_tillaeg"] = 0
+    kt = {"minutter": {f"{r['id']}/{i}": (20 if r["id"] == "vestjylland" else 300)
+                       for r in cfg["regioner"] for i in range(3)}}
+    res = analyse.analyser(cfg, lav_data(cfg), {}, NU, koretider=kt)
+    assert res["anbefalinger"][0]["tekst"].startswith("Bedst i dag: Vestjylland")
+
+
+def test_kl_10_koersel_starter_efter_nu(cfg):
+    res = analyse.analyser(cfg, lav_data(cfg), {}, NU.replace(hour=10, minute=5), koretider=KORETIDER)
+    assert region(res, "vestjylland")["oversigt"]["koersel"]["afgang"] >= "10:15"
