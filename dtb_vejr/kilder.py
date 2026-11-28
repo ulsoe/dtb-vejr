@@ -55,14 +55,21 @@ def _utc(s: str) -> datetime:
 # ---------------------------------------------------------------- DMI
 def hent_dmi(punkter: dict) -> dict:
     url = "https://opendataapi.dmi.dk/v1/forecastedr/collections/harmonie_dini_sf/position"
-    ud = {}
+    ud, fejlede = {}, []
     for pid, p in punkter.items():
-        data = _hent(url, {
-            "coords": f"POINT({p['lon']} {p['lat']})",
-            "crs": "crs84",
-            "parameter-name": "temperature-2m,wind-speed-10m,gust-wind-speed-10m,total-precipitation",
-            "f": "GeoJSON",
-        })
+        try:
+            data = _hent(url, {
+                "coords": f"POINT({p['lon']} {p['lat']})",
+                "crs": "crs84",
+                "parameter-name": "temperature-2m,wind-speed-10m,gust-wind-speed-10m,total-precipitation",
+                "f": "GeoJSON",
+            })
+        except Exception as e:  # ét punkt må gerne mangle – regionen har flere
+            log.warning("DMI: %s mangler (%s)", pid, e)
+            fejlede.append(pid)
+            if len(fejlede) > len(punkter) // 2:
+                raise
+            continue
         raekke = sorted(
             ((_utc(f["properties"]["step"]), f["properties"]) for f in data.get("features", [])),
             key=lambda x: x[0],
