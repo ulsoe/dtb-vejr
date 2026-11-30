@@ -58,6 +58,13 @@ jobs:
           path: site
       - if: steps.byg.outputs.spring_over != 'true'
         id: deploy
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      # GitHub finder af og til ikke den netop uploadede side med det samme – vent og prøv igen
+      - if: steps.byg.outputs.spring_over != 'true' && steps.deploy.outcome == 'failure'
+        run: sleep 30
+      - if: steps.byg.outputs.spring_over != 'true' && steps.deploy.outcome == 'failure'
+        id: deploy2
         uses: actions/deploy-pages@v4
       - name: Hold tidsplanen aktiv
         # GitHub slår tidsplaner fra efter 60 dage uden aktivitet i repoet.
