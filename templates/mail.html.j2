@@ -35,7 +35,7 @@
     <div style="font-size:16px;font-weight:700;margin:10px 0 4px">{{ res.ydelse_navne[yid] }}</div>
     {% set ns = namespace(n=0) %}
     {% for r in res.regioner|sort(attribute='dage.' ~ fd ~ '.y.' ~ yid ~ '.oversigt.score', reverse=true) if r.dage[fd].y[yid].oversigt.status and r.dage[fd].y[yid].oversigt.status != 'roed' %}{% set o = r.dage[fd].y[yid].oversigt %}{% set ns.n = ns.n + 1 %}{% set v = o.vindue or o.vindue_ikke_roed %}
-    <div style="font-size:14px;padding:4px 0;border-top:1px solid #dde2e8"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:{{ FARVER[o.status] }};margin-right:6px"></span><b>{{ r.kort }}</b>{% if v %} kl. {{ '%02d'|format(v[0]) }}–{{ '%02d'|format(v[1] + 1) }}{% endif %} <span style="color:#5b6773">· {{ o.forloeb|lower }}</span></div>
+    <div style="font-size:14px;padding:4px 0;border-top:1px solid #dde2e8"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:{{ FARVER[o.status] }};margin-right:6px"></span><b>{{ r.kort }}</b>{% if v %} kl. {{ '%02d'|format(v[0]) }}–{{ '%02d'|format(v[1] + 1) }}{% endif %} <span style="color:#5b6773">· {{ o.forloeb|lower }}{% if yid == 'fliserens' and o.impregnering and o.impregnering.niveau %} · imprægnér {{ o.impregnering.dag }}{% endif %}</span></div>
     {% endfor %}
     {% if ns.n == 0 %}<div style="font-size:14px;color:#5b6773">Ikke muligt nogen steder {{ d.label|lower }}.</div>{% endif %}
   </td></tr>

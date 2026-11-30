@@ -2,7 +2,7 @@
 
 Fælles format for én kilde:
     {punkt_id: {utc_time (datetime, hel time): {"temp": °C, "vind": m/s, "stoed": m/s, "regn": mm,
-                                               "fugt": % RF, "dug": dugpunkt °C}}}
+                                               "fugt": % RF, "dug": dugpunkt °C, "sky": skydække %}}}
 
 "regn" er altid nedbøren i timen, der STARTER på tidspunktet (kl. 10 = 10:00-11:00).
 """
@@ -53,6 +53,13 @@ def _utc(s: str) -> datetime:
     return t.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
 
 
+def _procent(x):
+    """DMI angiver skydække som brøk (0-1); de andre i procent."""
+    if x is None:
+        return None
+    return round(x * 100) if x <= 1.0 else round(x)
+
+
 # ---------------------------------------------------------------- DMI
 DMI_GENFORSOEG = 5      # i alt pr. kørsel
 DMI_PAUSE = 60          # sekunder mellem genforsøg -> højst ca. 5 minutter
@@ -71,7 +78,7 @@ def hent_dmi(punkter: dict, genforsoeg: int = DMI_GENFORSOEG, pause: float = DMI
                     "coords": f"POINT({p['lon']} {p['lat']})",
                     "crs": "crs84",
                     "parameter-name": "temperature-2m,wind-speed-10m,gust-wind-speed-10m,total-precipitation,"
-                                      "relative-humidity-2m,dew-point-temperature-2m",
+                                      "relative-humidity-2m,dew-point-temperature-2m,fraction-of-cloud-cover",
                     "f": "GeoJSON",
                 }, forsoeg=1)
             except Exception as e:
@@ -100,6 +107,7 @@ def hent_dmi(punkter: dict, genforsoeg: int = DMI_GENFORSOEG, pause: float = DMI
                 "regn": None,
                 "fugt": round(pr["relative-humidity-2m"]) if pr.get("relative-humidity-2m") is not None else None,
                 "dug": round(pr["dew-point-temperature-2m"] - 273.15, 1) if pr.get("dew-point-temperature-2m") is not None else None,
+                "sky": _procent(pr.get("fraction-of-cloud-cover")),
             }
             # Nedbør er akkumuleret fra kørslens start: differencen er timen FØR t
             if akk is not None and forrige_akk is not None:
@@ -131,6 +139,7 @@ def hent_yr(punkter: dict) -> dict:
                 "regn": n1["details"].get("precipitation_amount", 0.0),
                 "fugt": d.get("relative_humidity"),
                 "dug": d.get("dew_point_temperature"),
+                "sky": d.get("cloud_area_fraction"),
             }
         ud[pid] = serie
         time.sleep(0.2)
@@ -147,11 +156,11 @@ def hent_open_meteo(punkter: dict) -> dict:
     data = _hent("https://api.open-meteo.com/v1/forecast", {
         "latitude": ",".join(str(punkter[i]["lat"]) for i in ids),
         "longitude": ",".join(str(punkter[i]["lon"]) for i in ids),
-        "hourly": "temperature_2m,wind_speed_10m,wind_gusts_10m,precipitation,relative_humidity_2m,dew_point_2m",
+        "hourly": "temperature_2m,wind_speed_10m,wind_gusts_10m,precipitation,relative_humidity_2m,dew_point_2m,cloud_cover",
         "models": ",".join(OM_MODELLER.values()),
         "wind_speed_unit": "ms",
         "timezone": "GMT",
-        "forecast_days": 4,
+        "forecast_days": 7,   # fliserens skal kunne se imprægneringsdage et par dage frem
     })
     if isinstance(data, dict):
         data = [data]
@@ -166,6 +175,7 @@ def hent_open_meteo(punkter: dict) -> dict:
             regn = h.get(f"precipitation_{model}")
             fugt = h.get(f"relative_humidity_2m_{model}") or [None] * len(tider)
             dug = h.get(f"dew_point_2m_{model}") or [None] * len(tider)
+            sky = h.get(f"cloud_cover_{model}") or [None] * len(tider)
             serie = {}
             for i, t in enumerate(tider[:-1]):
                 # Open-Meteos nedbør gælder timen FØR tidspunktet -> brug næste værdi
@@ -173,7 +183,7 @@ def hent_open_meteo(punkter: dict) -> dict:
                 if any(v is None for v in vals):
                     continue
                 serie[t] = {"temp": vals[0], "vind": vals[1], "stoed": vals[2], "regn": vals[3],
-                            "fugt": fugt[i], "dug": dug[i]}
+                            "fugt": fugt[i], "dug": dug[i], "sky": sky[i]}
             ud[kode][pid] = serie
     return ud
 

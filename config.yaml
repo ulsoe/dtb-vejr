@@ -5,14 +5,16 @@ arbejdsdag:
   fra: 6     # første time der vurderes (kl. 06)
   til: 16    # sidste time der vurderes (kl. 16 = timen 16-17)
 
-# Hvilke ydelser der kører hvornår (måned-dag, fx "11-20" = 20. november). Den første ydelse i listen er den vigtigste
-# og bestemmer farverne på kortet. Sæsonerne må ikke overlappe.
+# Hvilke ydelser der er i sæson hvornår (måned-dag, fx "11-20" = 20. november).
+# Den første ydelse i listen er den vigtigste: den kommer først i dagens plan og farver skærmvisningen.
+# Sæsonerne må ikke overlappe.
 saesoner:
-  - {fra: "01-01", til: "02-28", ydelser: [algebehandling, tagrender]}   # antagelse – ret ved behov
-  - {fra: "03-01", til: "03-31", ydelser: [algebehandling]}
-  - {fra: "04-01", til: "09-30", ydelser: [maling, algebehandling]}      # mal hver dag, det kan lade sig gøre
-  - {fra: "10-01", til: "11-19", ydelser: [algebehandling]}
-  - {fra: "11-20", til: "12-31", ydelser: [tagrender, algebehandling]}   # tagrender efter løvfald, alger når vejret tillader
+  - {fra: "01-01", til: "02-28", ydelser: [algebehandling, tagrender]}              # antagelse – ret ved behov
+  - {fra: "03-01", til: "03-31", ydelser: [algebehandling, fliserens]}
+  - {fra: "04-01", til: "09-30", ydelser: [maling, algebehandling, fliserens]}      # mal hver dag, det kan lade sig gøre
+  - {fra: "10-01", til: "10-31", ydelser: [algebehandling, fliserens]}
+  - {fra: "11-01", til: "11-19", ydelser: [algebehandling]}
+  - {fra: "11-20", til: "12-31", ydelser: [algebehandling, tagrender]}              # tagrender efter løvfald
 
 # Nattefrost (laveste temperatur kl. 00-08). Efter frost skal tagene være tøet, før holdet går i gang.
 nattefrost:
@@ -21,26 +23,22 @@ nattefrost:
   toe_let: 2.0      # °C – efter let nattefrost: gul, indtil temperaturen er nået hertil
   toe_haard: 5.0    # °C – efter hård nattefrost: rød, indtil temperaturen er nået hertil
 
-# Grænser pr. ydelse. Vindstød: grøn under vind_gul, gul til og med vind_roed, rød derover.
+# Grænser pr. ydelse. Rækkefølgen her er rækkefølgen på fanerne.
+# Vindstød: grøn under vind_gul, gul til og med vind_roed, rød derover.
 # En kilde tæller med i regnrisikoen, når den venter mindst regn_chance mm i timen.
 ydelser:
   algebehandling:
     navn: Algebehandling
+    saeson: hele året, når vejret tillader
     vind_gul: 12.0
     vind_roed: 16.0
     regn_gul: 0.1             # mm/t – det må ikke regne, mens vi behandler (vådt tag er ok)
     regn_roed: 0.5            # mm/t
     regn_chance: 0.3          # mm/t – lille risiko for meget lidt regn er ok
     regnfri_efter: 1          # timer – det skal være regnfrit de første 30-60 min efter behandling
-  tagrender:
-    navn: Tagrender
-    vind_gul: 12.0
-    vind_roed: 16.0
-    regn_gul: 1.0             # mm/t – regn generer kun, når det er kraftigt
-    regn_roed: 3.0
-    regn_chance: 1.0
   maling:
-    navn: Tagmaling
+    navn: Maling af tag
+    saeson: april–september
     vind_gul: 12.0
     vind_roed: 16.0
     temp_min: 14.0            # °C – grøn fra 14 °C
@@ -52,6 +50,32 @@ ydelser:
     dugpunkt_margin: 3.0      # °C – luften skal være mindst 3 °C over dugpunktet
     min_timer: 6              # en maledag kræver mindst så mange sammenhængende timer
     toert_til: 20             # og det skal holde tørt til kl. 20 (malingen skal tørre)
+  fliserens:
+    navn: Fliserensning
+    saeson: marts–oktober
+    vind_gul: 16.0            # arbejde på jorden – vind betyder mindre
+    vind_roed: 25.0
+    regn_gul: 2.0             # mm/t – rens kan godt laves i regnvejr
+    regn_roed: 5.0            # mm/t – kun skybrud stopper
+    regn_chance: 2.0
+    # Imprægnering skal ske på en tør (helst sol-)dag 1-3 dage efter rensningen, når fliserne er tørre.
+    # Producenter: rene og tørre fliser, mindst 5 °C (bedst 10-15), og ingen regn 12-24 timer efter.
+    impraegnering:
+      dage_efter_min: 1
+      dage_efter_max: 3
+      temp_min: 5.0           # °C – laveste dagtemperatur kl. 10-16
+      temp_god: 10.0          # °C – højeste temperatur for en god imprægneringsdag
+      sky_god: 60             # % – højst så meget skydække i gennemsnit for "solskinsdag"
+      toert_foer_fra: 12      # skal have været tørt siden kl. 12 dagen før (fliserne skal være tørre)
+      toert_efter_til: 6      # og holde tørt til kl. 06 næste morgen (ca. 12 timer efter)
+  tagrender:
+    navn: Rensning af tagrender
+    saeson: 20. nov.–februar
+    vind_gul: 12.0
+    vind_roed: 16.0
+    regn_gul: 1.0             # mm/t – regn generer kun, når det er kraftigt
+    regn_roed: 3.0
+    regn_chance: 1.0
 
 # Holdene kører fra basen. Køretider står i assets/koretider.json (tools/koretider.py).
 base:

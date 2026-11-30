@@ -35,6 +35,11 @@ nav.faner{display:flex;gap:6px;position:sticky;top:0;z-index:5;background:var(--
 nav.faner.ydelser{position:static;padding-top:0}
 nav.faner.ydelser button{padding:8px 6px;font-size:15px}
 .rk .frost{display:block;font-size:13.5px;color:#1f5f9e;font-weight:600}
+.rk .imp{display:block;font-size:13.5px;color:#7a5a00;font-weight:600}
+nav.faner.ydelser{flex-wrap:wrap}
+nav.faner.ydelser button{flex:1 1 40%}
+nav.faner.ydelser button.uden{opacity:.6}
+p.saeson{background:#fff6dc;color:#7a5a00;border-radius:10px;padding:8px 12px;margin:0 0 10px;font-size:14px}
 nav.faner button{flex:1;font:inherit;font-weight:600;padding:10px 6px;border:1px solid var(--linje);background:#fff;border-radius:10px;color:var(--tekst);cursor:pointer}
 nav.faner button small{display:block;font-weight:400;font-size:12px;color:var(--svag)}
 nav.faner button[aria-selected=true]{background:var(--navy);border-color:var(--navy);color:#fff}
@@ -110,18 +115,17 @@ footer a{color:inherit}
   {% endfor %}
   </nav>
 
-  {% set alle_y = [] %}{% for d in res.dage %}{% for y in d.ydelser %}{% if y not in alle_y %}{% set _ = alle_y.append(y) %}{% endif %}{% endfor %}{% endfor %}
-  {% if alle_y|length > 1 %}
+  {% set alle_y = cfg.ydelser.keys()|list %}{% set y0 = alle_y|select('in', res.dage[fd].ydelser)|first %}
   <nav class="faner ydelser" role="tablist" aria-label="Ydelse">
   {% for y in alle_y %}
-    <button role="tab" data-y="{{ y }}" aria-selected="{{ 'true' if loop.first else 'false' }}">{{ res.ydelse_navne[y] }}</button>
+    <button role="tab" data-y="{{ y }}" aria-selected="{{ 'true' if y == y0 else 'false' }}"{% if y not in res.dage[fd].ydelser %} class="uden"{% endif %}>{{ res.ydelse_navne[y] }}</button>
   {% endfor %}
   </nav>
-  {% endif %}
 
   {% for d in res.dage %}{% set di = loop.index0 %}
-  {% for yid in d.ydelser %}{% set yc = cfg.ydelser[yid] %}
-  <div class="dag" id="dag-{{ di }}-{{ yid }}" data-dag="{{ di }}" data-y="{{ yid }}" {% if di != fd or not loop.first %}hidden{% endif %}>
+  {% for yid in alle_y %}{% set yc = cfg.ydelser[yid] %}
+  <div class="dag" id="dag-{{ di }}-{{ yid }}" data-dag="{{ di }}" data-y="{{ yid }}" {% if di != fd or yid != y0 %}hidden{% endif %}>
+    {% if yid not in d.ydelser %}<p class="saeson">Uden for sæson ({{ yc.saeson }}) – vurderingen vises kun til orientering og indgår ikke i planen.</p>{% endif %}
     <div class="grid2">
       <section class="kort">
         <h2>{{ yc.navn }} <small>– {{ d.label|lower }}</small></h2>
@@ -160,6 +164,7 @@ footer a{color:inherit}
             <span class="bar" style="background:{{ FARVER[o.status] }}"></span>
             <span><b>{{ r.navn }}</b>
               <span class="forl">{% if yid == 'maling' %}{{ 'Maledag – ' if o.maledag else 'Ingen maledag – ' }}{% endif %}{{ o.forloeb }}</span>
+              {% if yid == 'fliserens' and o.impregnering %}<span class="imp">{% if o.impregnering.niveau %}Imprægnér {{ o.impregnering.dag }} ({{ 'god dag' if o.impregnering.niveau == 'god' else 'mulig, ikke optimal' }}, op til {{ o.impregnering.tmax|dk }} °C{% if o.impregnering.sky is not none %}, {{ o.impregnering.sky }} % skyer{% endif %}){% elif o.impregnering.ukendt %}Imprægneringsdag uden for prognosen endnu{% else %}Ingen tør dag til imprægnering 1-3 dage efter{% endif %}</span>{% endif %}
               {% if f.niveau %}<span class="frost">❄ {{ 'Hård' if f.niveau == 'haard' else 'Let' }} nattefrost ({{ f.nat_min|dk }} °C){% if f.toe_kl is not none %} – tøet ca. kl. {{ '%02d'|format(f.toe_kl) }}{% else %} – tør ikke rigtigt op{% endif %}</span>{% endif %}
               <span class="sm">{{ o.tmin|dk }} til {{ o.tmax|dk }} °C · stød {{ o.stoed_max|dk }} m/s{% if o.regn_doegn is not none %} · døgn {{ o.regn_doegn|dk(1) }} mm{% endif %}{% if o.regnchance is not none %} · regnchance {{ o.regnchance }} %{% endif %}</span>
               {% if k and res.base %}<span class="rute">{% if k.ingen %}Ingen brugbare timer efter {{ k.korer }} kørsel{% else %}Kør {{ k.afgang }} → fremme {{ k.ankomst }} · {{ {'groen':'godt','toert':'tørt','gul':'byger'}[k.type] }} til {{ k.til }} <span class="sm">({{ k.korer }})</span>{% endif %}</span>{% endif %}
@@ -230,9 +235,10 @@ footer a{color:inherit}
 <footer>
   <p><b>Sådan læses siden.</b>
   <b>Algebehandling:</b> det må ikke regne under behandlingen (vådt tag er ok, og en lille risiko for meget lidt regn er også ok), og det skal være regnfrit den første time efter.
-  <b>Tagrender:</b> kan køres, når det ikke fryser; kun kraftig regn generer.
+  <b>Rensning af tagrender:</b> kan køres, når det ikke fryser; kun kraftig regn generer.
+  <b>Fliserensning:</b> rens kan laves i regnvejr, men der skal komme en tør dag til imprægnering {{ cfg.ydelser.fliserens.impraegnering.dage_efter_min }}-{{ cfg.ydelser.fliserens.impraegnering.dage_efter_max }} dage efter: tørt fra kl. {{ cfg.ydelser.fliserens.impraegnering.toert_foer_fra }} dagen før til kl. {{ '%02d'|format(cfg.ydelser.fliserens.impraegnering.toert_efter_til) }} dagen efter og mindst {{ cfg.ydelser.fliserens.impraegnering.temp_min|dk }} °C. En god dag har mindst {{ cfg.ydelser.fliserens.impraegnering.temp_god|dk }} °C og mest sol.
   <b>Begge:</b> efter hård nattefrost (under {{ cfg.nattefrost.haard|dk }} °C) er det rødt, til temperaturen er over {{ cfg.nattefrost.toe_haard|dk }} °C; efter let nattefrost er det gult, til den er over {{ cfg.nattefrost.toe_let|dk }} °C. Uden nattefrost er det grønt, også ved få plusgrader.
-  <b>Tagmaling:</b> maledag kræver mindst {{ cfg.ydelser.maling.min_timer }} sammenhængende timer med mindst {{ cfg.ydelser.maling.temp_min|dk }} °C, luftfugtighed under {{ cfg.ydelser.maling.fugt_gul }} % og mindst {{ cfg.ydelser.maling.dugpunkt_margin|dk }} °C over dugpunktet (Flüggers anbefaling), og det skal holde tørt til kl. {{ cfg.ydelser.maling.toert_til }}.
+  <b>Maling af tag:</b> maledag kræver mindst {{ cfg.ydelser.maling.min_timer }} sammenhængende timer med mindst {{ cfg.ydelser.maling.temp_min|dk }} °C, luftfugtighed under {{ cfg.ydelser.maling.fugt_gul }} % og mindst {{ cfg.ydelser.maling.dugpunkt_margin|dk }} °C over dugpunktet (Flüggers anbefaling), og det skal holde tørt til kl. {{ cfg.ydelser.maling.toert_til }}.
   <b>Vindstød:</b> grøn under {{ cfg.ydelser.algebehandling.vind_gul|dk }} m/s, gul til {{ cfg.ydelser.algebehandling.vind_roed|dk }} m/s, rød derover.
   En landsdel er grøn med mindst 7 gode timer mellem kl. {{ '%02d'|format(cfg.arbejdsdag.fra) }} og {{ '%02d'|format(cfg.arbejdsdag.til + 1) }}.
   Tallet ved ☂ på kortet er den samlede nedbør i døgnet.

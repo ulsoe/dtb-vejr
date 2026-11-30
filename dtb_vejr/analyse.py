@@ -18,7 +18,8 @@ UGEDAGE = ["mandag", "tirsdag", "onsdag", "torsdag", "fredag", "lørdag", "sønd
 MAANEDER = ["jan.", "feb.", "marts", "april", "maj", "juni", "juli", "aug.", "sep.", "okt.", "nov.", "dec."]
 GROEN, GUL, ROED = "groen", "gul", "roed"
 AARSAG = {"vind": "hård blæst", "regn": "regn", "frost": "frost", "nattefrost": "nattefrost, der ikke er tøet",
-          "kulde": "for koldt", "fugt": "for fugtigt", "regn_snart": "regn kort efter behandling"}
+          "kulde": "for koldt", "fugt": "for fugtigt", "regn_snart": "regn kort efter behandling",
+          "ingen_imp": "ingen tør dag til imprægnering"}
 
 
 # ---------------------------------------------------------------- hjælpere
@@ -110,6 +111,8 @@ def _region_kilde_time(data, kilde, punkt_ids, t_utc):
         "regn_snit": sum(regn) / len(regn),
         "fugt": max(fugt) if fugt else None,
         "dugafstand": min(spread) if spread else None,
+        "sky": sum(v["sky"] for v in vaerdier if v.get("sky") is not None) / max(1, sum(1 for v in vaerdier if v.get("sky") is not None))
+               if any(v.get("sky") is not None for v in vaerdier) else None,
     }
 
 
@@ -134,6 +137,7 @@ def _vejr_time(data, kilder, pids, d: date, h: int, nu: datetime) -> dict:
         "vind": _med(v["vind"] for v in vs), "stoed": _med(v["stoed"] for v in vs),
         "regn": round(median(v["regn"] for v in vs), 1), "regn_kilder": [v["regn"] for v in vs],
         "fugt": _med((v["fugt"] for v in vs), 0), "dugafstand": _med(v["dugafstand"] for v in vs),
+        "sky": _med((v["sky"] for v in vs), 0),
     })
     return t
 
@@ -238,6 +242,35 @@ def forloeb(timer: list[dict], regn_gul=0.1, regn_chance=0.3) -> str:
     if toerre:
         return "Skiftende byger – tørt kl. " + liste([f"{kl(s[1])}–{kl(s[2])}" for s in toerre])
     return "Skiftende byger hele dagen"
+
+
+def impregneringsdag(dage: list[list[dict]], j: int, ic: dict, fra: int) -> dict | None:
+    """Kan fliser imprægneres dag j? Kræver tørre fliser (tørt siden middag dagen før), tørt hele dagen og
+    natten efter, mindst temp_min °C. "god" = også lunt og mest sol. None = for lidt data til at vurdere."""
+    if j >= len(dage):
+        return None
+    dag = dage[j]
+    midt = [t for t in dag if 10 <= t["time"] <= 16 and t["n"]]
+    if len(midt) < 5:
+        return None
+
+    def toer(ts):
+        return all(t["regn"] < 0.1 and risiko(t, 0.3) < 0.5 for t in ts if t["n"])
+
+    foer = [t for t in dag if t["time"] < fra]
+    if j > 0:
+        foer += [t for t in dage[j - 1] if t["time"] >= ic["toert_foer_fra"]]
+    efter = [t for t in dag if t["time"] >= fra]
+    if j + 1 < len(dage):
+        efter += [t for t in dage[j + 1] if t["time"] < ic["toert_efter_til"]]
+    tmin = min(t["temp"] for t in midt)
+    tmax = max(t["temp"] for t in midt)
+    skyer = [t["sky"] for t in midt if t.get("sky") is not None]
+    sky = round(sum(skyer) / len(skyer)) if skyer else None
+    if not (toer(foer) and toer(efter)) or tmin < ic["temp_min"]:
+        return {"niveau": None, "tmax": tmax, "sky": sky}
+    god = tmax >= ic["temp_god"] and (sky is None or sky <= ic["sky_god"])
+    return {"niveau": "god" if god else "mulig", "tmax": tmax, "sky": sky}
 
 
 def frost_tekst(frost: dict) -> str:
@@ -365,10 +398,38 @@ def _score(yid: str, ov: dict) -> float:
     if yid == "maling":
         timer = (k or {}).get("timer", 0) if k else (ov["groenne"] + ov["gule"])
         return round((20 + timer + groenne * 0.5) if ov.get("maledag") else groenne * 0.5 - 5, 1)
+    if yid == "fliserens":
+        imp = (ov.get("impregnering") or {}).get("niveau")
+        bonus = {"god": 10, "mulig": 4}.get(imp, 0)
+        return round(groenne * 1.5 + gule * 0.5 + bonus - ov["regn_sum"] * 0.1, 1) if ov["status"] != ROED else round(groenne * 0.2, 1)
     regnvaegt = 0.2 if yid == "tagrender" else 0.7
     score = groenne * 2 + gule * 0.5 - ov["regn_sum"] * regnvaegt - max(0, ov["stoed_max"] - 12) * 0.3 \
         + min(ov["tmax"], 10) * 0.05
     return round(score, 1)
+
+
+def _fliserens(ov: dict, imp: list, di: int, ic: dict, lang: list[date]) -> None:
+    """Rens kan laves i regnvejr, men der skal komme en tør dag til imprægnering 1-3 dage efter."""
+    rens_ok = ov["status"] != ROED
+    kandidater = [(j, imp[j]) for j in range(di + ic["dage_efter_min"], di + ic["dage_efter_max"] + 1)]
+    ukendt = any(x is None for _, x in kandidater)
+    god = next(((j, x) for j, x in kandidater if x and x["niveau"] == "god"), None)
+    mulig = next(((j, x) for j, x in kandidater if x and x["niveau"] == "mulig"), None)
+    valgt = god or mulig
+    if valgt:
+        j, x = valgt
+        ov["impregnering"] = {"dato": lang[j].isoformat(), "dag": dagnavn(lang[j], j).lower(),
+                              "dage_efter": j - di, "niveau": x["niveau"], "tmax": x["tmax"], "sky": x["sky"]}
+    else:
+        ov["impregnering"] = {"niveau": None, "ukendt": ukendt}
+    if not rens_ok:
+        ov["status"] = ROED
+    elif god:
+        ov["status"] = GROEN
+    elif mulig or ukendt:
+        ov["status"] = GUL
+    else:
+        ov["status"], ov["hovedaarsag"] = ROED, "ingen_imp"
 
 
 # ---------------------------------------------------------------- hovedfunktion
@@ -380,21 +441,25 @@ def analyser(cfg: dict, data: dict, fejl: dict, nu: datetime, forrige: dict | No
     kilder = sorted(data)
     idag = nu.date()
     datoer = [idag + timedelta(days=i) for i in range(3)]
+    lang = [idag + timedelta(days=i) for i in range(7)]  # fliserens kigger efter imprægneringsdage
+    ic = cfg["ydelser"].get("fliserens", {}).get("impraegnering")
 
     regioner = []
     for reg in cfg["regioner"]:
         pids = [f"{reg['id']}/{i}" for i in range(len(reg["punkter"]))]
         r_ud = {"id": reg["id"], "navn": reg["navn"], "kort": reg.get("kort", reg["navn"]),
                 "punkter": [p["navn"] for p in reg["punkter"]], "dage": []}
-        for d in datoer:
-            alle = [_vejr_time(data, kilder, pids, d, h, nu) for h in range(24)]
+        alle_dage = [[_vejr_time(data, kilder, pids, d, h, nu) for h in range(24)] for d in lang]
+        imp = [impregneringsdag(alle_dage, j, ic, fra) if ic else None for j in range(len(lang))]
+        for di, d in enumerate(datoer):
+            alle = alle_dage[di]
             arbejde = [t for t in alle if fra <= t["time"] <= til]
             frost = nattefrost(alle, cfg)
             doegn = {k: [t["kilder"][k]["regn_snit"] for t in alle if k in t.get("kilder", {})] for k in kilder}
             doegn_sum = [sum(v) for v in doegn.values() if len(v) >= 20]
             aktive = aktive_ydelser(cfg, d)
             ydelser = {}
-            for yid in aktive:
+            for yid in cfg["ydelser"]:  # alle ydelser beregnes; kun dem i sæson kommer med i planen
                 y = cfg["ydelser"][yid]
                 timer = []
                 for t in arbejde:
@@ -406,13 +471,15 @@ def analyser(cfg: dict, data: dict, fejl: dict, nu: datetime, forrige: dict | No
                     timer.append(dict(t, status=st, aarsager=aarsager,
                                       regnrisiko=round(100 * risiko(t, y.get("regn_chance", 0.3)))))
                 ov = _oversigt(yid, y, timer, alle, kilder)
+                if yid == "fliserens" and ov.get("status") and ic:
+                    _fliserens(ov, imp, di, ic, lang)
                 if ov.get("status"):
                     ov["regn_doegn"] = round(median(doegn_sum), 1) if doegn_sum else None
                     ov["forloeb"] = forloeb(arbejde)
                     ov["frost"] = frost
                     ov["koersel"] = koersel(yid, y, ov, timer, d, cfg, koretider, pids, nu)
                 ov["score"] = _score(yid, ov)
-                ydelser[yid] = {"timer": timer, "oversigt": ov}
+                ydelser[yid] = {"timer": timer, "oversigt": ov, "i_saeson": yid in aktive}
             primaer = ydelser[aktive[0]]
             r_ud["dage"].append({
                 "dato": d.isoformat(), "ydelser": aktive, "y": ydelser, "frost": frost, "vejr": arbejde,
@@ -451,6 +518,8 @@ def _rute(ov: dict, base: str | None) -> str:
 def _temp_tekst(o):
     if o.get("tmin") is None:
         return ""
+    if round(o["tmin"]) == round(o["tmax"]):
+        return f"ca. {grader(o['tmax'])}"
     return f"{grader(o['tmin'])[:-3]} til {grader(o['tmax'])}"
 
 
@@ -496,6 +565,23 @@ def anbefalinger(res: dict, cfg: dict, forrige: dict | None, fd: int | None = No
                          else "regn eller for høj luftfugtighed")
                 andet = next((cfg["ydelser"][a]["navn"].lower() for a in aktive if a != "maling"), None)
                 tilfoej(prio + 1, "info", f"Ingen maledag {dagtekst} ({grund})." + (f" Brug dagen på {andet}." if andet else ""))
+            continue
+        if yid == "fliserens":
+            gode = [(r, d) for r, d in rs if ov(d, yid)["status"] == GROEN]
+            gule = [(r, d) for r, d in rs if ov(d, yid)["status"] == GUL]
+            if gode:
+                im = ov(gode[0][1], yid)["impregnering"]
+                sol = ", mest sol" if im.get("sky") is not None and im["sky"] <= cfg["ydelser"][yid]["impraegnering"]["sky_god"] else ""
+                tilfoej(prio, "god", f"Fliserensning: rens {dagtekst} i {liste([r['navn'] for r, _ in gode[:3]])} – "
+                        f"tør dag til imprægnering {im['dag']} (op til {grader(im['tmax'])}{sol}).")
+            elif gule:
+                im = ov(gule[0][1], yid)["impregnering"]
+                hvornaar = (f"{im['dag']} ser ud til at kunne bruges, men ikke optimalt" if im.get("niveau")
+                            else "dagene efter ligger uden for prognosen endnu")
+                tilfoej(prio, "info", f"Fliserensning: rens kan laves {dagtekst} i {liste([r['navn'] for r, _ in gule[:3]])}, "
+                        f"men imprægneringen er usikker – {hvornaar}.")
+            else:
+                tilfoej(prio, "info", f"Fliserensning: vent – ingen tørre dage til imprægnering 1-3 dage efter {dagtekst}.")
             continue
         mulige = [(r, d) for r, d in rs if ov(d, yid)["status"] != ROED]
         naeste = [r["navn"] for r, d in rs[1:2] if ov(d, yid)["status"] != ROED and ov(d, yid)["score"] >= o["score"] - 1.5]
