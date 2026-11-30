@@ -165,7 +165,8 @@ def main(argv=None):
     # Hvilke mails er allerede sendt i dag?
     idag = nu.date().isoformat()
     sendt = hent_json(cfg["side_url"], "mail.json") or {}
-    morgenmail = a.mail or (bool(a.cron) and sendt.get("morgen") != idag and m >= _min(cfg.get("morgenmail_fra", "04:30")))
+    morgenmail = a.mail or (bool(a.cron) and sendt.get("morgen") != idag
+                            and _min(cfg.get("morgenmail_fra", "04:30")) <= m < _min(cfg.get("morgenmail_til", "09:00")))
     middagsmail = a.mail_imorgen or (bool(a.cron) and sendt.get("middag") != idag
                                      and m >= _min(cfg.get("middagsmail_fra", "11:00")))
 

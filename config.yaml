@@ -92,6 +92,7 @@ opdateringer: [5, 8, 11, 14]
 # Morgenmail (plan for i dag) og middagsmail (plan for i morgen) sendes ved
 # dagens første kørsel efter disse tidspunkter.
 morgenmail_fra: "04:30"
+morgenmail_til: "09:00"   # senere end dette sendes planen for i dag ikke (fx hvis kørslen kl. 05 er faldet ud)
 middagsmail_fra: "11:00"
 
 # Siden ligger her (bruges i mail og til at hente sidste kørsel).
