@@ -2,10 +2,10 @@ name: Vejroversigt
 
 on:
   schedule:
-    # Kl. 05, 08, 11 og 14 dansk tid.
+    # Kl. 05, 08, 11, 12 og 14 dansk tid (kl. 12 sender planen for i morgen).
     # Vintertid (UTC+1) og sommertid (UTC+2) – scriptet kører kun den, der passer til i dag.
-    - cron: "0 4,7,10,13 * * *"
-    - cron: "0 3,6,9,12 * * *"
+    - cron: "0 4,7,10,11,13 * * *"
+    - cron: "0 3,6,9,10,12 * * *"
   workflow_dispatch:
     inputs:
       testmail:
