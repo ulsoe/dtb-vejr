@@ -54,24 +54,37 @@ def _utc(s: str) -> datetime:
 
 
 # ---------------------------------------------------------------- DMI
-def hent_dmi(punkter: dict) -> dict:
+DMI_GENFORSOEG = 5      # i alt pr. kørsel
+DMI_PAUSE = 60          # sekunder mellem genforsøg -> højst ca. 5 minutter
+
+
+def hent_dmi(punkter: dict, genforsoeg: int = DMI_GENFORSOEG, pause: float = DMI_PAUSE) -> dict:
+    """Henter DMI pr. målepunkt. Afviser DMI, prøves igen op til `genforsoeg` gange i alt (med `pause`
+    imellem). Derefter opgives DMI resten af kørslen, og de punkter, der nåede at komme, bruges."""
     url = "https://opendataapi.dmi.dk/v1/forecastedr/collections/harmonie_dini_sf/position"
-    ud, fejlede = {}, []
+    ud, tilbage = {}, genforsoeg
     for pid, p in punkter.items():
-        try:
-            data = _hent(url, {
-                "coords": f"POINT({p['lon']} {p['lat']})",
-                "crs": "crs84",
-                "parameter-name": "temperature-2m,wind-speed-10m,gust-wind-speed-10m,total-precipitation,"
-                                  "relative-humidity-2m,dew-point-temperature-2m",
-                "f": "GeoJSON",
-            })
-        except Exception as e:  # ét punkt må gerne mangle – regionen har flere
-            log.warning("DMI: %s mangler (%s)", pid, e)
-            fejlede.append(pid)
-            if len(fejlede) > len(punkter) // 2:
-                raise
-            continue
+        data = None
+        while data is None:
+            try:
+                data = _hent(url, {
+                    "coords": f"POINT({p['lon']} {p['lat']})",
+                    "crs": "crs84",
+                    "parameter-name": "temperature-2m,wind-speed-10m,gust-wind-speed-10m,total-precipitation,"
+                                      "relative-humidity-2m,dew-point-temperature-2m",
+                    "f": "GeoJSON",
+                }, forsoeg=1)
+            except Exception as e:
+                if tilbage == 0:
+                    log.warning("DMI afviser stadig (%s) – opgiver DMI til næste kørsel (%d af %d punkter hentet).",
+                                e, len(ud), len(punkter))
+                    if not ud:
+                        raise
+                    return ud
+                tilbage -= 1
+                log.warning("DMI afviste %s (%s) – prøver igen om %d sek. (%d genforsøg tilbage).",
+                            pid, e, pause, tilbage)
+                time.sleep(pause)
         raekke = sorted(
             ((_utc(f["properties"]["step"]), f["properties"]) for f in data.get("features", [])),
             key=lambda x: x[0],

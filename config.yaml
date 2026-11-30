@@ -31,7 +31,7 @@ ydelser:
     regn_gul: 0.1             # mm/t – det må ikke regne, mens vi behandler (vådt tag er ok)
     regn_roed: 0.5            # mm/t
     regn_chance: 0.3          # mm/t – lille risiko for meget lidt regn er ok
-    regnfri_efter: 3          # timer – midlet skal kunne sidde (producenter siger typisk 4-6 t)
+    regnfri_efter: 1          # timer – det skal være regnfrit de første 30-60 min efter behandling
   tagrender:
     navn: Tagrender
     vind_gul: 12.0

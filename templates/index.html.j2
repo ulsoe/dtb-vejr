@@ -229,7 +229,7 @@ footer a{color:inherit}
 </main>
 <footer>
   <p><b>Sådan læses siden.</b>
-  <b>Algebehandling:</b> det må ikke regne under behandlingen (vådt tag er ok, og en lille risiko for meget lidt regn er også ok), og det må ikke regne kraftigt de første {{ cfg.ydelser.algebehandling.regnfri_efter }} timer efter.
+  <b>Algebehandling:</b> det må ikke regne under behandlingen (vådt tag er ok, og en lille risiko for meget lidt regn er også ok), og det skal være regnfrit den første time efter.
   <b>Tagrender:</b> kan køres, når det ikke fryser; kun kraftig regn generer.
   <b>Begge:</b> efter hård nattefrost (under {{ cfg.nattefrost.haard|dk }} °C) er det rødt, til temperaturen er over {{ cfg.nattefrost.toe_haard|dk }} °C; efter let nattefrost er det gult, til den er over {{ cfg.nattefrost.toe_let|dk }} °C. Uden nattefrost er det grønt, også ved få plusgrader.
   <b>Tagmaling:</b> maledag kræver mindst {{ cfg.ydelser.maling.min_timer }} sammenhængende timer med mindst {{ cfg.ydelser.maling.temp_min|dk }} °C, luftfugtighed under {{ cfg.ydelser.maling.fugt_gul }} % og mindst {{ cfg.ydelser.maling.dugpunkt_margin|dk }} °C over dugpunktet (Flüggers anbefaling), og det skal holde tørt til kl. {{ cfg.ydelser.maling.toert_til }}.

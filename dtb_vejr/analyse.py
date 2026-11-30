@@ -197,7 +197,7 @@ def status_time(yid: str, y: dict, t: dict, frost: dict, nf: dict, efter: list[d
             gul.append("regn")
         if y.get("regnfri_efter") and "regn" not in roed + gul:
             naeste = efter[: y["regnfri_efter"]]
-            if any(e.get("n") and e["regn"] >= y["regn_roed"] for e in naeste):
+            if any(e.get("n") and e["regn"] >= y["regn_gul"] for e in naeste):
                 gul.append("regn_snart")
     if roed:
         return ROED, roed + gul
@@ -589,7 +589,7 @@ def anbefalinger(res: dict, cfg: dict, forrige: dict | None, fd: int | None = No
                     break
     for h, navne_r in sorted(ankomst.items())[:2]:
         tilfoej(85, "advarsel", f"Regn når {liste(navne_r)} ca. kl. {kl(h)} – algebehandling skal være færdig "
-                f"mindst {cfg['ydelser']['algebehandling'].get('regnfri_efter', 3)} timer før.")
+                f"senest en time før.")
     for h, navne_r in sorted(opklaring.items())[:2]:
         tilfoej(74, "info", f"{liste(navne_r)} tørrer op fra ca. kl. {kl(h)}.")
 

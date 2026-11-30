@@ -93,8 +93,8 @@ def test_regn_kort_efter_behandling(cfg):
     data = lav_data(cfg, vejr=lambda k, r, h, d: {"regn": 1.0} if r == "fyn" and d == 0 and h >= 14 else None)
     res = analyse.analyser(cfg, data, {}, NU)
     t = {x["time"]: x for x in region(res, "fyn")["timer"]}
-    assert t[10]["status"] == "groen"
-    assert t[11]["status"] == "gul" and "regn_snart" in t[11]["aarsager"]
+    assert t[12]["status"] == "groen"
+    assert t[13]["status"] == "gul" and "regn_snart" in t[13]["aarsager"]
     assert t[14]["status"] == "roed"
 
 
@@ -186,6 +186,22 @@ def test_ingen_maledag_foreslaar_alger(cfg):
 
 
 # ---------------------------------------------------------------- generelt
+def test_dmi_opgiver_efter_5_genforsoeg(monkeypatch):
+    from dtb_vejr import kilder
+    kald = []
+
+    def falsk_hent(url, params=None, forsoeg=4, pause=4.0):
+        kald.append(params["coords"])
+        if len(kald) == 1:
+            return {"features": []}          # første punkt lykkes
+        raise kilder.requests.HTTPError("HTTP 429")
+    monkeypatch.setattr(kilder, "_hent", falsk_hent)
+    monkeypatch.setattr(kilder.time, "sleep", lambda s: None)
+    punkter = {f"p{i}": {"lat": 56, "lon": 9 + i / 10} for i in range(5)}
+    ud = kilder.hent_dmi(punkter)
+    assert list(ud) == ["p0"] and len(kald) == 1 + 1 + 5   # 1 ok, 1 afvist + 5 genforsøg, så stop
+
+
 def test_uenige_kilder(cfg):
     data = lav_data(cfg, nu=NU_OKT, vejr=lambda k, r, h, d: {"regn": 1.0} if k == "dmi" and r == "fyn" else None)
     res = analyse.analyser(cfg, data, {}, NU_OKT)
