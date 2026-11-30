@@ -7,6 +7,12 @@
     <div style="font-size:20px;font-weight:700">Plan for {{ d.label|lower }}, {{ d.tekst }}</div>
     <div style="font-size:13px;opacity:.85">{% for y in d.ydelser %}{{ res.ydelse_navne[y] }}{% if not loop.last %} · {% endif %}{% endfor %} · opdateret {{ opdateret }} · {{ res.kilder_ok|length }} af {{ antal_kilder }} kilder</div>
   </td></tr>
+  {% if side_url %}
+  <tr><td style="padding:14px 20px 0">
+    <a href="{{ side_url }}" style="display:block;text-align:center;background:#f2b705;color:#14202b;text-decoration:none;font-weight:700;font-size:16px;padding:11px 14px;border-radius:10px">Åbn vejrudsigten med kort og time for time →</a>
+    <div style="font-size:12px;color:#5b6773;text-align:center;padding-top:4px">{{ side_url }}</div>
+  </td></tr>
+  {% endif %}
   <tr><td style="padding:16px 20px 4px">
     {% for a in res.anbefalinger %}
     <div style="border-left:5px solid {{ {'god':FARVER.groen,'advarsel':FARVER.roed,'info':'#4a7bb7'}[a.type] }};background:{{ {'god':'#edf8f1','advarsel':'#fdf0f0','info':'#eef3fa'}[a.type] }};padding:10px 12px;margin-bottom:8px;font-size:16px;line-height:1.4">{{ a.tekst }}</div>

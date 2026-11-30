@@ -23,7 +23,8 @@ def _indhold(res: dict, env, emne_start: str = "DTB Vejr") -> tuple[str, str, st
     fd = res["dage"][res["fokusdag"]]
     top = res["anbefalinger"][0]["tekst"] if res["anbefalinger"] else ""
     emne = f"{emne_start} {fd['tekst']}: {top[:90]}"
-    tekst = "\n".join(["DTB Vejr – " + fd["label"] + ", " + fd["tekst"], ""]
+    tekst = "\n".join(["DTB Vejr – " + fd["label"] + ", " + fd["tekst"],
+                       "Vejrudsigten: " + (ctx["side_url"] or "(link mangler)"), ""]
                       + ["• " + a["tekst"] for a in res["anbefalinger"]]
                       + ["", "Se kort og detaljer: " + (ctx["side_url"] or "(link mangler)")])
     return emne, html, tekst
