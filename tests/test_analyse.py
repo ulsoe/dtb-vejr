@@ -1,4 +1,4 @@
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -10,16 +10,17 @@ from dtb_vejr import analyse, byg
 ROD = Path(__file__).resolve().parent.parent
 UTC = ZoneInfo("UTC")
 
+NU = datetime(2026, 11, 28, 5, 10, tzinfo=analyse.TZ)          # tagrender + algebehandling
+NU_SOMMER = datetime(2026, 6, 15, 5, 10, tzinfo=analyse.TZ)    # maling + algebehandling
+NU_OKT = datetime(2026, 10, 12, 5, 10, tzinfo=analyse.TZ)      # algebehandling
+
 
 @pytest.fixture
 def cfg():
     return yaml.safe_load((ROD / "config.yaml").read_text(encoding="utf-8"))
 
 
-NU = datetime(2026, 11, 28, 5, 10, tzinfo=analyse.TZ)
-
-
-def lav_data(cfg, kilder=("dmi", "yr", "ecmwf", "icon"), vejr=None):
+def lav_data(cfg, kilder=("dmi", "yr", "ecmwf", "icon"), vejr=None, nu=NU, basis=None):
     """Godt vejr overalt; vejr(kilde, region, lokal_time, dag) -> dict med ændringer."""
     data = {}
     for k in kilder:
@@ -28,10 +29,11 @@ def lav_data(cfg, kilder=("dmi", "yr", "ecmwf", "icon"), vejr=None):
             for i in range(len(r["punkter"])):
                 serie = {}
                 for dag in range(3):
-                    d = NU.date() + timedelta(days=dag)
+                    d = nu.date() + timedelta(days=dag)
                     for h in range(24):
                         t = datetime.combine(d, time(h), analyse.TZ).astimezone(UTC)
-                        v = {"temp": 8.0, "vind": 4.0, "stoed": 7.0, "regn": 0.0}
+                        v = {"temp": 8.0, "vind": 4.0, "stoed": 7.0, "regn": 0.0, "fugt": 60, "dug": 1.0}
+                        v.update(basis or {})
                         if vejr:
                             v.update(vejr(k, r["id"], h, dag) or {})
                         serie[t] = v
@@ -39,54 +41,161 @@ def lav_data(cfg, kilder=("dmi", "yr", "ecmwf", "icon"), vejr=None):
     return data
 
 
-def region(res, rid, dag=0):
-    return next(r for r in res["regioner"] if r["id"] == rid)["dage"][dag]
+def region(res, rid, dag=0, ydelse="algebehandling"):
+    return next(r for r in res["regioner"] if r["id"] == rid)["dage"][dag]["y"][ydelse]
+
+
+def statusser(res, rid, ydelse="algebehandling", dag=0):
+    return [t["status"] for t in region(res, rid, dag, ydelse)["timer"]]
+
+
+# ---------------------------------------------------------------- sæsoner
+def test_saesoner(cfg):
+    assert analyse.aktive_ydelser(cfg, date(2026, 11, 28)) == ["tagrender", "algebehandling"]
+    assert analyse.aktive_ydelser(cfg, date(2026, 6, 15)) == ["maling", "algebehandling"]
+    assert analyse.aktive_ydelser(cfg, date(2026, 10, 12)) == ["algebehandling"]
+    assert analyse.aktive_ydelser(cfg, date(2026, 3, 1)) == ["algebehandling"]
 
 
 def test_godt_vejr_alle_groenne(cfg):
     res = analyse.analyser(cfg, lav_data(cfg), {}, NU)
     for r in res["regioner"]:
-        o = r["dage"][0]["oversigt"]
-        assert o["status"] == "groen" and o["groenne"] == 11
-        assert o["enighed"] == "hoej"
-    assert res["anbefalinger"][0]["tekst"].startswith("Bedst i dag")
-    assert any("hele landet" in a["tekst"] for a in res["anbefalinger"])
+        for y in ("tagrender", "algebehandling"):
+            o = r["dage"][0]["y"][y]["oversigt"]
+            assert o["status"] == "groen" and o["groenne"] == 11
+    tekster = [a["tekst"] for a in res["anbefalinger"]]
+    assert tekster[0].startswith("Tagrender: bedst i")
+    assert any(t.startswith("Algebehandling: også muligt i") for t in tekster)
 
 
+# ---------------------------------------------------------------- algebehandling
 @pytest.mark.parametrize("aendring,forventet", [
-    ({"stoed": 16.0}, "roed"), ({"stoed": 13.0}, "gul"),
-    ({"regn": 1.2}, "roed"), ({"regn": 0.6}, "gul"), ({"regn": 0.2}, "gul"),
-    ({"temp": -1.0}, "roed"), ({"temp": 3.0}, "gul"), ({"stoed": 11.0}, "groen"),
+    ({"stoed": 17.0}, "roed"), ({"stoed": 13.0}, "gul"), ({"stoed": 11.0}, "groen"),
+    ({"regn": 0.6}, "roed"), ({"regn": 0.2}, "gul"),
+    ({"temp": -1.0}, "roed"),
+    ({"temp": 2.0}, "groen"),   # få plusgrader uden nattefrost er fint
 ])
-def test_graenser(cfg, aendring, forventet):
+def test_algebehandling_graenser(cfg, aendring, forventet):
     data = lav_data(cfg, vejr=lambda k, r, h, d: aendring if r == "fyn" else None)
     res = analyse.analyser(cfg, data, {}, NU)
-    assert {t["status"] for t in region(res, "fyn")["timer"]} == {forventet}
+    assert set(statusser(res, "fyn")) == {forventet}
     assert region(res, "nordjylland")["oversigt"]["status"] == "groen"
 
 
-def test_arbejdsvindue_og_regn_ankomst(cfg):
-    # Regn i Sydjylland fra kl. 12
-    data = lav_data(cfg, vejr=lambda k, r, h, d: {"regn": 2.0} if r == "sydjylland" and d == 0 and h >= 12 else None)
+def test_lille_regnrisiko_er_ok(cfg):
+    # Én kilde venter 0,2 mm – under regn_chance (0,3), og medianen er tør
+    data = lav_data(cfg, vejr=lambda k, r, h, d: {"regn": 0.2} if k == "dmi" and r == "fyn" else None)
     res = analyse.analyser(cfg, data, {}, NU)
-    o = region(res, "sydjylland")["oversigt"]
-    assert tuple(o["vindue"]) == (6, 11)
-    assert any("Regn når Sydjylland ca. kl. 12" in a["tekst"] for a in res["anbefalinger"])
+    assert set(statusser(res, "fyn")) == {"groen"}
 
 
-def test_uenige_kilder_og_median(cfg):
-    # Kun én kilde venter regn: median er tør, men enigheden falder
-    data = lav_data(cfg, vejr=lambda k, r, h, d: {"regn": 1.0} if k == "dmi" and r == "fyn" else None)
+def test_regn_kort_efter_behandling(cfg):
+    data = lav_data(cfg, vejr=lambda k, r, h, d: {"regn": 1.0} if r == "fyn" and d == 0 and h >= 14 else None)
     res = analyse.analyser(cfg, data, {}, NU)
+    t = {x["time"]: x for x in region(res, "fyn")["timer"]}
+    assert t[10]["status"] == "groen"
+    assert t[11]["status"] == "gul" and "regn_snart" in t[11]["aarsager"]
+    assert t[14]["status"] == "roed"
+
+
+# ---------------------------------------------------------------- nattefrost
+def frostdag(nat, dag_fra_6, varm_fra, varm):
+    def f(k, r, h, d):
+        if r != "fyn" or d != 0:
+            return None
+        if h < 6:
+            return {"temp": nat}
+        return {"temp": varm if h >= varm_fra else dag_fra_6}
+    return f
+
+
+def test_haard_nattefrost_roed_til_toet(cfg):
+    data = lav_data(cfg, vejr=frostdag(-4.0, 3.0, 11, 6.0))
+    res = analyse.analyser(cfg, data, {}, NU)
+    t = {x["time"]: x["status"] for x in region(res, "fyn")["timer"]}
+    assert t[6] == t[10] == "roed" and t[11] == "groen"
+    fyn = next(r for r in res["regioner"] if r["id"] == "fyn")
+    frost = fyn["dage"][0]["frost"]
+    assert frost["niveau"] == "haard" and frost["toe_kl"] == 11
+    assert any("Hård nattefrost i Fyn" in a["tekst"] and "kl. 11" in a["tekst"] for a in res["anbefalinger"])
+    assert statusser(res, "fyn", "tagrender")[0] == "roed"  # tagrender følger samme regel
+
+
+def test_let_nattefrost_gul_til_toet(cfg):
+    data = lav_data(cfg, vejr=frostdag(-1.0, 1.5, 10, 3.0))
+    res = analyse.analyser(cfg, data, {}, NU)
+    t = {x["time"]: x["status"] for x in region(res, "fyn")["timer"]}
+    assert t[6] == "gul" and t[10] == "groen"
+
+
+# ---------------------------------------------------------------- tagrender
+@pytest.mark.parametrize("aendring,forventet", [
+    ({"regn": 0.6}, "groen"), ({"regn": 1.5}, "gul"), ({"regn": 4.0}, "roed"), ({"temp": -0.5}, "roed"),
+])
+def test_tagrender_graenser(cfg, aendring, forventet):
+    data = lav_data(cfg, vejr=lambda k, r, h, d: aendring if r == "fyn" else None)
+    res = analyse.analyser(cfg, data, {}, NU)
+    assert set(statusser(res, "fyn", "tagrender")) == {forventet}
+
+
+# ---------------------------------------------------------------- maling
+SOMMER = {"temp": 18.0, "fugt": 60, "dug": 8.0}
+
+
+def test_maledag(cfg):
+    res = analyse.analyser(cfg, lav_data(cfg, nu=NU_SOMMER, basis=SOMMER), {}, NU_SOMMER)
+    o = region(res, "fyn", ydelse="maling")["oversigt"]
+    assert o["maledag"] and o["status"] == "groen"
+    assert res["anbefalinger"][0]["tekst"].startswith("Maledag i dag i")
+
+
+@pytest.mark.parametrize("aendring,maledag,status", [
+    ({"temp": 13.0}, True, "gul"),       # 12-14 °C: maledag med forbehold
+    ({"temp": 11.0}, False, "roed"),     # for koldt
+    ({"fugt": 85}, True, "gul"),         # fugtigt
+    ({"fugt": 95}, False, "roed"),
+])
+def test_maling_graenser(cfg, aendring, maledag, status):
+    data = lav_data(cfg, nu=NU_SOMMER, basis=SOMMER, vejr=lambda k, r, h, d: aendring if r == "fyn" else None)
+    res = analyse.analyser(cfg, data, {}, NU_SOMMER)
+    o = region(res, "fyn", ydelse="maling")["oversigt"]
+    assert (o["maledag"], o["status"]) == (maledag, status)
+
+
+def test_maling_skal_holde_toert_til_aften(cfg):
+    data = lav_data(cfg, nu=NU_SOMMER, basis=SOMMER,
+                    vejr=lambda k, r, h, d: {"regn": 1.0} if r == "fyn" and d == 0 and h == 18 else None)
+    res = analyse.analyser(cfg, data, {}, NU_SOMMER)
+    assert not region(res, "fyn", ydelse="maling")["oversigt"]["maledag"]
+    assert region(res, "oestjylland", ydelse="maling")["oversigt"]["maledag"]
+
+
+def test_maling_lille_risiko_for_lidt_regn_tages_med(cfg):
+    data = lav_data(cfg, nu=NU_SOMMER, basis=SOMMER,
+                    vejr=lambda k, r, h, d: {"regn": 0.1} if k == "dmi" and r == "fyn" and h == 12 else None)
+    res = analyse.analyser(cfg, data, {}, NU_SOMMER)
+    o = region(res, "fyn", ydelse="maling")
+    assert o["oversigt"]["maledag"]
+    assert {t["time"]: t["status"] for t in o["timer"]}[12] == "gul"
+
+
+def test_ingen_maledag_foreslaar_alger(cfg):
+    res = analyse.analyser(cfg, lav_data(cfg, nu=NU_SOMMER, basis={"temp": 10.0}), {}, NU_SOMMER)
+    assert res["anbefalinger"][0]["tekst"].startswith("Ingen maledag i dag")
+    assert "algebehandling" in res["anbefalinger"][0]["tekst"]
+
+
+# ---------------------------------------------------------------- generelt
+def test_uenige_kilder(cfg):
+    data = lav_data(cfg, nu=NU_OKT, vejr=lambda k, r, h, d: {"regn": 1.0} if k == "dmi" and r == "fyn" else None)
+    res = analyse.analyser(cfg, data, {}, NU_OKT)
     fyn = region(res, "fyn")
     assert fyn["timer"][0]["regnrisiko"] == 25
     assert fyn["oversigt"]["enighed"] == "lav"
-    assert fyn["oversigt"]["status"] == "groen"
 
 
 def test_kilde_mangler(cfg):
-    data = lav_data(cfg, kilder=("yr", "ecmwf", "icon"))
-    res = analyse.analyser(cfg, data, {"dmi": "HTTP 503"}, NU)
+    res = analyse.analyser(cfg, lav_data(cfg, kilder=("yr", "ecmwf", "icon")), {"dmi": "HTTP 503"}, NU)
     assert res["kilder_ok"] == ["ecmwf", "icon", "yr"]
     assert region(res, "fyn")["oversigt"]["kilder_n"] == 3
 
@@ -94,7 +203,6 @@ def test_kilde_mangler(cfg):
 def test_fokus_skifter_til_i_morgen_om_eftermiddagen(cfg):
     res = analyse.analyser(cfg, lav_data(cfg), {}, NU.replace(hour=15))
     assert res["fokusdag"] == 1
-    assert res["anbefalinger"][0]["tekst"].startswith("Bedst i morgen")
     assert region(res, "fyn")["timer"][0]["forbi"] is True
 
 
@@ -105,9 +213,54 @@ def test_aendring_siden_sidst(cfg):
     assert any(a["tekst"].startswith("Forværret siden kl. 05:10: Fyn") for a in res["anbefalinger"])
 
 
+def test_regn_ankomst(cfg):
+    data = lav_data(cfg, nu=NU_OKT, vejr=lambda k, r, h, d: {"regn": 2.0} if r == "sydjylland" and d == 0 and h >= 12 else None)
+    res = analyse.analyser(cfg, data, {}, NU_OKT)
+    assert any("Regn når Sydjylland ca. kl. 12" in a["tekst"] for a in res["anbefalinger"])
+
+
+def test_forloeb_tekster():
+    def timer(vaade):
+        return [{"time": h, "n": 4, "regn": 1.0 if h in vaade else 0.0,
+                 "regn_kilder": [1.0] * 4 if h in vaade else [0.0] * 4} for h in range(6, 17)]
+    assert analyse.forloeb(timer([])) == "Tørt hele dagen"
+    assert analyse.forloeb(timer(range(12, 17))) == "Tørt til kl. 12, derefter regn"
+    assert analyse.forloeb(timer(range(6, 10))) == "Regn til kl. 10, derefter tørt"
+    assert analyse.forloeb(timer([10, 11])) == "Regn kl. 10–12, ellers tørt"
+    assert analyse.forloeb(timer(range(6, 17))) == "Regn eller byger hele dagen"
+
+
+# ---------------------------------------------------------------- kørsel fra basen
+KORETIDER = {"minutter": {"vestjylland/0": 20, "vestjylland/1": 20, "vestjylland/2": 20,
+                          "fyn/0": 100, "fyn/1": 100, "fyn/2": 100}}
+
+
+def test_afgang_fra_basen(cfg):
+    cfg["koretid_tillaeg"] = 0
+    data = lav_data(cfg, nu=NU_OKT, vejr=lambda k, r, h, d: {"regn": 2.0} if r == "fyn" and h < 10 else None)
+    res = analyse.analyser(cfg, data, {}, NU_OKT, koretider=KORETIDER)
+    k = region(res, "fyn")["oversigt"]["koersel"]
+    assert (k["afgang"], k["ankomst"], k["til"], k["type"]) == ("08:20", "10:00", "17", "groen")
+    k = region(res, "vestjylland")["oversigt"]["koersel"]
+    assert (k["afgang"], k["ankomst"]) == ("05:40", "06:00")
+
+
+def test_lang_koersel_traekker_ned(cfg):
+    cfg["koretid_tillaeg"] = 0
+    kt = {"minutter": {f"{r['id']}/{i}": (20 if r["id"] == "vestjylland" else 300)
+                       for r in cfg["regioner"] for i in range(3)}}
+    res = analyse.analyser(cfg, lav_data(cfg, nu=NU_OKT), {}, NU_OKT, koretider=kt)
+    assert res["anbefalinger"][0]["tekst"].startswith("Algebehandling: bedst i Vestjylland")
+
+
+def test_kl_10_koersel_starter_efter_nu(cfg):
+    res = analyse.analyser(cfg, lav_data(cfg), {}, NU.replace(hour=10, minute=5), koretider=KORETIDER)
+    assert region(res, "vestjylland")["oversigt"]["koersel"]["afgang"] >= "10:15"
+
+
+# ---------------------------------------------------------------- tidsplan, mail, side
 def test_tidsplan_sommer_og_vinter(cfg):
-    import yaml as _y
-    wf = _y.safe_load((ROD / ".github" / "workflows" / "vejr.yml").read_text(encoding="utf-8"))
+    wf = yaml.safe_load((ROD / ".github" / "workflows" / "vejr.yml").read_text(encoding="utf-8"))
     vinter_cron, sommer_cron = [c["cron"] for c in wf[True]["schedule"]]
     vinter = datetime(2026, 12, 1, 9, 5, tzinfo=UTC)
     sommer = datetime(2026, 6, 1, 9, 5, tzinfo=UTC)
@@ -130,52 +283,13 @@ def test_morgenprognose_kun_i_dag():
     assert not byg.morgen_i_dag(None, nu)
 
 
-def test_side_bygges(cfg, tmp_path):
-    byg.byg(cfg, NU, tmp_path, data=lav_data(cfg), fejl={})
+def test_side_og_mails_bygges(cfg, tmp_path):
+    cfg["base"]["navn"] = "Aulum"
+    res = byg.byg(cfg, NU.replace(hour=11), tmp_path, data=lav_data(cfg), fejl={})
     html = (tmp_path / "index.html").read_text(encoding="utf-8")
-    assert "Bedst i dag" in html and "4 af 4 kilder" in html
-    assert (tmp_path / "data.json").exists()
-    skaerm = (tmp_path / "skaerm" / "index.html").read_text(encoding="utf-8")
-    assert "Dagens ruter fra Aulum" in skaerm
-
-
-def test_forloeb_tekster(cfg):
-    g = cfg["graenser"]
-    def timer(vaade):
-        return [{"time": h, "n": 4, "regn": 1.0 if h in vaade else 0.0, "regnrisiko": 100 if h in vaade else 0}
-                for h in range(6, 17)]
-    assert analyse.forloeb(timer([]), g, 16) == "Tørt hele dagen"
-    assert analyse.forloeb(timer(range(12, 17)), g, 16) == "Tørt til kl. 12, derefter regn"
-    assert analyse.forloeb(timer(range(6, 10)), g, 16) == "Regn til kl. 10, derefter tørt"
-    assert analyse.forloeb(timer([10, 11]), g, 16) == "Regn kl. 10–12, ellers tørt"
-    assert analyse.forloeb(timer(range(6, 17)), g, 16) == "Regn eller byger hele dagen"
-
-
-KORETIDER = {"minutter": {"vestjylland/0": 20, "vestjylland/1": 20, "vestjylland/2": 20,
-                          "fyn/0": 100, "fyn/1": 100, "fyn/2": 100}}
-
-
-def test_afgang_fra_basen(cfg):
-    cfg["koretid_tillaeg"] = 0
-    # Fyn er først tørt fra kl. 10 -> kør kl. 08:20 for at være fremme 10:00
-    data = lav_data(cfg, vejr=lambda k, r, h, d: {"regn": 2.0} if r == "fyn" and h < 10 else None)
-    res = analyse.analyser(cfg, data, {}, NU, koretider=KORETIDER)
-    k = region(res, "fyn")["oversigt"]["koersel"]
-    assert (k["afgang"], k["ankomst"], k["til"], k["type"]) == ("08:20", "10:00", "17", "groen")
-    # Tæt på: fremme til arbejdsdagens start kl. 06
-    k = region(res, "vestjylland")["oversigt"]["koersel"]
-    assert (k["afgang"], k["ankomst"]) == ("05:40", "06:00")
-    assert any("Tæt på Aulum (Vestjylland)" in a["tekst"] and "kl. 05:40" in a["tekst"] for a in res["anbefalinger"])
-
-
-def test_lang_koersel_trækker_ned(cfg):
-    cfg["koretid_tillaeg"] = 0
-    kt = {"minutter": {f"{r['id']}/{i}": (20 if r["id"] == "vestjylland" else 300)
-                       for r in cfg["regioner"] for i in range(3)}}
-    res = analyse.analyser(cfg, lav_data(cfg), {}, NU, koretider=kt)
-    assert res["anbefalinger"][0]["tekst"].startswith("Bedst i dag: Vestjylland")
-
-
-def test_kl_10_koersel_starter_efter_nu(cfg):
-    res = analyse.analyser(cfg, lav_data(cfg), {}, NU.replace(hour=10, minute=5), koretider=KORETIDER)
-    assert region(res, "vestjylland")["oversigt"]["koersel"]["afgang"] >= "10:15"
+    assert "Tagrender: bedst i" in html and "4 af 4 kilder" in html and 'data-y="algebehandling"' in html
+    assert "Tagrender pr. landsdel" in (tmp_path / "skaerm" / "index.html").read_text(encoding="utf-8")
+    imorgen = byg.mail_udgave(res, cfg, 1)
+    mail = byg.miljoe().get_template("mail.html.j2").render(**imorgen["_ctx"])
+    assert "Plan for i morgen" in mail and "Tagrender – ruter" in mail
+    assert imorgen["anbefalinger"][0]["tekst"].startswith("Tagrender: bedst i")

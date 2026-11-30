@@ -1,11 +1,11 @@
-{% set fd = res.fokusdag %}{% set d = res.dage[fd] %}<!doctype html>
+{% set fd = res.fokusdag %}{% set d = res.dage[fd] %}{% set primaer = d.ydelser[0] %}<!doctype html>
 <html lang="da"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
 <body style="margin:0;padding:0;background:#f3f5f8;font-family:Segoe UI,Arial,sans-serif;color:#14202b">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f5f8"><tr><td align="center" style="padding:16px 8px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:12px">
   <tr><td style="background:#14324a;color:#ffffff;padding:16px 20px;border-radius:12px 12px 0 0">
-    <div style="font-size:20px;font-weight:700">DTB Vejr – {{ d.label|lower }}, {{ d.tekst }}</div>
-    <div style="font-size:13px;opacity:.85">Opdateret {{ opdateret }} · {{ res.kilder_ok|length }} af {{ antal_kilder }} kilder</div>
+    <div style="font-size:20px;font-weight:700">Plan for {{ d.label|lower }}, {{ d.tekst }}</div>
+    <div style="font-size:13px;opacity:.85">{% for y in d.ydelser %}{{ res.ydelse_navne[y] }}{% if not loop.last %} · {% endif %}{% endfor %} · opdateret {{ opdateret }} · {{ res.kilder_ok|length }} af {{ antal_kilder }} kilder</div>
   </td></tr>
   <tr><td style="padding:16px 20px 4px">
     {% for a in res.anbefalinger %}
@@ -13,14 +13,15 @@
     {% endfor %}
   </td></tr>
   <tr><td style="padding:8px 20px 4px">
-    <div style="font-size:16px;font-weight:700;margin:6px 0 2px">Dagens ruter{% if res.base %} fra {{ res.base }}{% endif %} <span style="font-weight:400;color:#5b6773;font-size:13px">– bedst først</span></div>
-    {% for r in res.regioner|sort(attribute='dage.' ~ fd ~ '.oversigt.score', reverse=true) if r.dage[fd].oversigt.status %}{% set o = r.dage[fd].oversigt %}{% set k = o.koersel %}
+    <div style="font-size:16px;font-weight:700;margin:6px 0 2px">{{ res.ydelse_navne[primaer] }} – ruter{% if res.base %} fra {{ res.base }}{% endif %} <span style="font-weight:400;color:#5b6773;font-size:13px">– bedst først</span></div>
+    {% for r in res.regioner|sort(attribute='dage.' ~ fd ~ '.y.' ~ primaer ~ '.oversigt.score', reverse=true) if r.dage[fd].y[primaer].oversigt.status %}{% set o = r.dage[fd].y[primaer].oversigt %}{% set k = o.koersel %}{% set f = r.dage[fd].frost %}
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #dde2e8;font-size:14px">
       <tr>
         <td width="8" style="background:{{ FARVER[o.status] }};border-radius:3px">&nbsp;</td>
         <td style="padding:9px 10px">
           <div style="font-weight:700;font-size:15px">{{ r.navn }}</div>
-          <div style="font-weight:600">{{ o.forloeb }}</div>
+          <div style="font-weight:600">{% if primaer == 'maling' %}{{ 'Maledag – ' if o.maledag else 'Ingen maledag – ' }}{% endif %}{{ o.forloeb }}</div>
+          {% if f.niveau %}<div style="color:#1f5f9e;font-weight:600;font-size:13px">❄ {{ 'Hård' if f.niveau == 'haard' else 'Let' }} nattefrost ({{ f.nat_min|dk }} °C){% if f.toe_kl is not none %} – tøet ca. kl. {{ '%02d'|format(f.toe_kl) }}{% else %} – tør ikke rigtigt op{% endif %}</div>{% endif %}
           <div style="color:#5b6773;font-size:13px">{{ o.tmin|dk }} til {{ o.tmax|dk }} °C · stød {{ o.stoed_max|dk }} m/s{% if o.regn_doegn is not none %} · døgn {{ o.regn_doegn|dk(1) }} mm{% endif %}{% if o.regnchance is not none %} · regnchance {{ o.regnchance }} %{% endif %}</div>
           {% if k and res.base %}<div style="color:#14324a;font-weight:600;margin-top:2px">{% if k.ingen %}Ingen brugbare timer efter {{ k.korer }} kørsel{% else %}Kør {{ k.afgang }} → fremme {{ k.ankomst }} · {{ {'groen':'godt','toert':'tørt','gul':'byger'}[k.type] }} til {{ k.til }} <span style="font-weight:400;color:#5b6773">({{ k.korer }})</span>{% endif %}</div>{% endif %}
         </td>
@@ -28,7 +29,19 @@
       </tr>
     </table>
     {% endfor %}
-    <div style="font-size:12px;color:#5b6773;padding:8px 0">Grøn = tørt, mindst {{ cfg.graenser.temp_gul|dk }} °C og lidt vind. Gul = let regn, 0–4 °C eller frisk vind. Rød = meget regn, frost eller hård blæst. Arbejdstid kl. {{ '%02d'|format(cfg.arbejdsdag.fra) }}–{{ '%02d'|format(cfg.arbejdsdag.til + 1) }}{% if res.base %}, tidligste afgang kl. {{ cfg.tidligste_afgang }}{% endif %}.</div>
+  </td></tr>
+  {% for yid in d.ydelser[1:] %}
+  <tr><td style="padding:8px 20px 4px">
+    <div style="font-size:16px;font-weight:700;margin:10px 0 4px">{{ res.ydelse_navne[yid] }}</div>
+    {% set ns = namespace(n=0) %}
+    {% for r in res.regioner|sort(attribute='dage.' ~ fd ~ '.y.' ~ yid ~ '.oversigt.score', reverse=true) if r.dage[fd].y[yid].oversigt.status and r.dage[fd].y[yid].oversigt.status != 'roed' %}{% set o = r.dage[fd].y[yid].oversigt %}{% set ns.n = ns.n + 1 %}{% set v = o.vindue or o.vindue_ikke_roed %}
+    <div style="font-size:14px;padding:4px 0;border-top:1px solid #dde2e8"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:{{ FARVER[o.status] }};margin-right:6px"></span><b>{{ r.kort }}</b>{% if v %} kl. {{ '%02d'|format(v[0]) }}–{{ '%02d'|format(v[1] + 1) }}{% endif %} <span style="color:#5b6773">· {{ o.forloeb|lower }}</span></div>
+    {% endfor %}
+    {% if ns.n == 0 %}<div style="font-size:14px;color:#5b6773">Ikke muligt nogen steder {{ d.label|lower }}.</div>{% endif %}
+  </td></tr>
+  {% endfor %}
+  <tr><td style="padding:4px 20px">
+    <div style="font-size:12px;color:#5b6773;padding:8px 0">Grøn = godt, gul = pas på, rød = stop. Efter hård nattefrost skal tagene tø, før vi går i gang. Arbejdstid kl. {{ '%02d'|format(cfg.arbejdsdag.fra) }}–{{ '%02d'|format(cfg.arbejdsdag.til + 1) }}{% if res.base %}, tidligste afgang kl. {{ cfg.tidligste_afgang }}{% endif %}.</div>
   </td></tr>
   {% if side_url %}
   <tr><td style="padding:12px 20px 20px" align="center">

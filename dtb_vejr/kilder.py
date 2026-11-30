@@ -1,7 +1,8 @@
 """Henter prognoser fra fire udbydere og lægger dem i ét fælles format.
 
 Fælles format for én kilde:
-    {punkt_id: {utc_time (datetime, hel time): {"temp": °C, "vind": m/s, "stoed": m/s, "regn": mm}}}
+    {punkt_id: {utc_time (datetime, hel time): {"temp": °C, "vind": m/s, "stoed": m/s, "regn": mm,
+                                               "fugt": % RF, "dug": dugpunkt °C}}}
 
 "regn" er altid nedbøren i timen, der STARTER på tidspunktet (kl. 10 = 10:00-11:00).
 """
@@ -61,7 +62,8 @@ def hent_dmi(punkter: dict) -> dict:
             data = _hent(url, {
                 "coords": f"POINT({p['lon']} {p['lat']})",
                 "crs": "crs84",
-                "parameter-name": "temperature-2m,wind-speed-10m,gust-wind-speed-10m,total-precipitation",
+                "parameter-name": "temperature-2m,wind-speed-10m,gust-wind-speed-10m,total-precipitation,"
+                                  "relative-humidity-2m,dew-point-temperature-2m",
                 "f": "GeoJSON",
             })
         except Exception as e:  # ét punkt må gerne mangle – regionen har flere
@@ -83,6 +85,8 @@ def hent_dmi(punkter: dict) -> dict:
                 "vind": round(pr["wind-speed-10m"], 1),
                 "stoed": round(pr["gust-wind-speed-10m"], 1),
                 "regn": None,
+                "fugt": round(pr["relative-humidity-2m"]) if pr.get("relative-humidity-2m") is not None else None,
+                "dug": round(pr["dew-point-temperature-2m"] - 273.15, 1) if pr.get("dew-point-temperature-2m") is not None else None,
             }
             # Nedbør er akkumuleret fra kørslens start: differencen er timen FØR t
             if akk is not None and forrige_akk is not None:
@@ -112,6 +116,8 @@ def hent_yr(punkter: dict) -> dict:
                 "vind": d.get("wind_speed"),
                 "stoed": d.get("wind_speed_of_gust", d.get("wind_speed")),
                 "regn": n1["details"].get("precipitation_amount", 0.0),
+                "fugt": d.get("relative_humidity"),
+                "dug": d.get("dew_point_temperature"),
             }
         ud[pid] = serie
         time.sleep(0.2)
@@ -128,7 +134,7 @@ def hent_open_meteo(punkter: dict) -> dict:
     data = _hent("https://api.open-meteo.com/v1/forecast", {
         "latitude": ",".join(str(punkter[i]["lat"]) for i in ids),
         "longitude": ",".join(str(punkter[i]["lon"]) for i in ids),
-        "hourly": "temperature_2m,wind_speed_10m,wind_gusts_10m,precipitation",
+        "hourly": "temperature_2m,wind_speed_10m,wind_gusts_10m,precipitation,relative_humidity_2m,dew_point_2m",
         "models": ",".join(OM_MODELLER.values()),
         "wind_speed_unit": "ms",
         "timezone": "GMT",
@@ -145,13 +151,16 @@ def hent_open_meteo(punkter: dict) -> dict:
             vind = h.get(f"wind_speed_10m_{model}")
             stoed = h.get(f"wind_gusts_10m_{model}")
             regn = h.get(f"precipitation_{model}")
+            fugt = h.get(f"relative_humidity_2m_{model}") or [None] * len(tider)
+            dug = h.get(f"dew_point_2m_{model}") or [None] * len(tider)
             serie = {}
             for i, t in enumerate(tider[:-1]):
                 # Open-Meteos nedbør gælder timen FØR tidspunktet -> brug næste værdi
                 vals = (temp[i], vind[i], stoed[i], regn[i + 1])
                 if any(v is None for v in vals):
                     continue
-                serie[t] = {"temp": vals[0], "vind": vals[1], "stoed": vals[2], "regn": vals[3]}
+                serie[t] = {"temp": vals[0], "vind": vals[1], "stoed": vals[2], "regn": vals[3],
+                            "fugt": fugt[i], "dug": dug[i]}
             ud[kode][pid] = serie
     return ud
 

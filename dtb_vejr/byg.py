@@ -1,8 +1,14 @@
-"""Henter prognoser, analyserer og bygger siden (og evt. morgenmailen).
+"""Henter prognoser, analyserer og bygger siden – og sender morgen- og middagsmail.
 
     python -m dtb_vejr.byg                  # byg site/index.html
-    python -m dtb_vejr.byg --mail           # byg og send morgenmail (kræver SMTP_* miljøvariabler)
+    python -m dtb_vejr.byg --mail           # byg og send mail for dagen i fokus (test)
+    python -m dtb_vejr.byg --mail-imorgen   # byg og send planen for i morgen (test)
     python -m dtb_vejr.byg --cron "0 4 * * *"   # bruges af GitHub: stop hvis tidsplanen ikke passer til dansk tid
+
+Planlagte kørsler sender selv:
+- morgenmail (plan for i dag) ved dagens første kørsel efter morgenmail_fra
+- middagsmail (plan for i morgen) ved dagens første kørsel efter middagsmail_fra
+Hvilke mails der er sendt i dag, gemmes i site/mail.json, så de ikke sendes to gange.
 """
 from __future__ import annotations
 
@@ -25,7 +31,7 @@ log = logging.getLogger("dtb_vejr")
 
 FARVER = {"groen": "#1f9d55", "gul": "#f2b705", "roed": "#d93a3a", None: "#c9ced6"}
 STATUS_TEKST = {"groen": "Godt", "gul": "Pas på", "roed": "Stop", None: "Ingen data"}
-SYMBOL = {"regn": "☂", "vind": "≋", "kulde": "❄"}
+SYMBOL = {"regn": "☂", "regn_snart": "☂", "vind": "≋", "kulde": "❄", "frost": "❄", "nattefrost": "❄", "fugt": "∿"}
 ENIGHED = {"hoej": "Høj", "middel": "Middel", "lav": "Lav", "ukendt": "–"}
 
 
@@ -121,11 +127,19 @@ def byg(cfg: dict, nu: datetime, ud: Path, data=None, fejl=None, forrige=None, m
     return res
 
 
+def mail_udgave(res: dict, cfg: dict, fd: int, forrige: dict | None = None) -> dict:
+    """Kopi af resultatet med fokus på dag `fd` (0 = i dag, 1 = i morgen) til mailen."""
+    ny = dict(res, fokusdag=fd, anbefalinger=analyse.anbefalinger(res, cfg, forrige if fd == 0 else None, fd))
+    ny["_ctx"] = dict(res["_ctx"], res=ny, plan_for=res["dage"][fd]["label"].lower())
+    return ny
+
+
 def main(argv=None):
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     ap = argparse.ArgumentParser()
     ap.add_argument("--ud", default=str(ROD / "site"))
-    ap.add_argument("--mail", action="store_true", help="send morgenmail efter bygning")
+    ap.add_argument("--mail", action="store_true", help="send mail for dagen i fokus efter bygning")
+    ap.add_argument("--mail-imorgen", action="store_true", help="send planen for i morgen efter bygning")
     ap.add_argument("--cron", default="", help="GitHub-tidsplanen, der startede kørslen")
     a = ap.parse_args(argv)
 
@@ -143,16 +157,35 @@ def main(argv=None):
         forrige, behold, foerste = morgen, morgen, False
     else:
         forrige, behold, foerste = hent_json(cfg["side_url"], "data.json"), None, True
-    # Dagens første kørsel efter morgenmail_fra sender mailen og bliver dagens morgenprognose
-    morgenkoersel = foerste and nu.hour * 60 + nu.minute >= _min(cfg.get("morgenmail_fra", "04:30"))
-    send_mail = a.mail or (bool(a.cron) and morgenkoersel)
+    m = nu.hour * 60 + nu.minute
+    morgenkoersel = foerste and m >= _min(cfg.get("morgenmail_fra", "04:30"))
 
-    res = byg(cfg, nu, Path(a.ud), forrige=forrige, morgen=behold)
+    # Hvilke mails er allerede sendt i dag?
+    idag = nu.date().isoformat()
+    sendt = hent_json(cfg["side_url"], "mail.json") or {}
+    morgenmail = a.mail or (bool(a.cron) and sendt.get("morgen") != idag and m >= _min(cfg.get("morgenmail_fra", "04:30")))
+    middagsmail = a.mail_imorgen or (bool(a.cron) and sendt.get("middag") != idag
+                                     and m >= _min(cfg.get("middagsmail_fra", "11:00")))
+
+    ud = Path(a.ud)
+    res = byg(cfg, nu, ud, forrige=forrige, morgen=behold)
     if morgenkoersel:
-        (Path(a.ud) / "morgen.json").write_text(json.dumps(analyse.kompakt(res), ensure_ascii=False), encoding="utf-8")
-    if send_mail:
-        from .mail import send
-        send(res, cfg, miljoe())
+        (ud / "morgen.json").write_text(json.dumps(analyse.kompakt(res), ensure_ascii=False), encoding="utf-8")
+
+    from .mail import send as _send
+    env = miljoe()
+
+    def send(*args, **kw):  # en mailfejl må ikke forhindre, at siden bliver opdateret
+        try:
+            return _send(*args, **kw)
+        except Exception as e:
+            log.error("Mail kunne ikke sendes: %s", e)
+            return False
+    if morgenmail and send(mail_udgave(res, cfg, 0, forrige), cfg, env) and a.cron:
+        sendt["morgen"] = idag
+    if middagsmail and send(mail_udgave(res, cfg, 1), cfg, env, emne_start="DTB Vejr – plan for i morgen") and a.cron:
+        sendt["middag"] = idag
+    (ud / "mail.json").write_text(json.dumps(sendt), encoding="utf-8")
     return 0
 
 

@@ -5,18 +5,53 @@ arbejdsdag:
   fra: 6     # første time der vurderes (kl. 06)
   til: 16    # sidste time der vurderes (kl. 16 = timen 16-17)
 
-# Statusgrænser for algebehandling og tagarbejde.
-# Grøn = tørt, mindst 4 °C og ikke for meget vind.
-# Rød  = meget regn, frost eller hård blæst.
-# Gul  = alt derimellem (let regn/byger, 0-4 °C, frisk vind).
-graenser:
-  vindstoed_roed: 15.0     # m/s – hård blæst
-  vindstoed_gul: 12.0      # m/s – lidt vind er ok, herfra er det gult
-  regn_roed: 1.0           # mm pr. time – "meget regn"
-  regn_gul: 0.1            # mm pr. time – alt fra dryp og op er ikke tørvejr
-  temp_roed: 0.0           # °C – frostgrader
-  temp_gul: 4.0            # °C – grøn kræver mindst 4 °C
-  regn_chance: 0.2         # mm pr. time – en kilde tæller som "regn" fra denne mængde
+# Hvilke ydelser der kører hvornår (måned-dag, fx "11-20" = 20. november). Den første ydelse i listen er den vigtigste
+# og bestemmer farverne på kortet. Sæsonerne må ikke overlappe.
+saesoner:
+  - {fra: "01-01", til: "02-28", ydelser: [algebehandling, tagrender]}   # antagelse – ret ved behov
+  - {fra: "03-01", til: "03-31", ydelser: [algebehandling]}
+  - {fra: "04-01", til: "09-30", ydelser: [maling, algebehandling]}      # mal hver dag, det kan lade sig gøre
+  - {fra: "10-01", til: "11-19", ydelser: [algebehandling]}
+  - {fra: "11-20", til: "12-31", ydelser: [tagrender, algebehandling]}   # tagrender efter løvfald, alger når vejret tillader
+
+# Nattefrost (laveste temperatur kl. 00-08). Efter frost skal tagene være tøet, før holdet går i gang.
+nattefrost:
+  let: 0.0          # °C – under dette har der været nattefrost
+  haard: -2.0       # °C – hård nattefrost
+  toe_let: 2.0      # °C – efter let nattefrost: gul, indtil temperaturen er nået hertil
+  toe_haard: 5.0    # °C – efter hård nattefrost: rød, indtil temperaturen er nået hertil
+
+# Grænser pr. ydelse. Vindstød: grøn under vind_gul, gul til og med vind_roed, rød derover.
+# En kilde tæller med i regnrisikoen, når den venter mindst regn_chance mm i timen.
+ydelser:
+  algebehandling:
+    navn: Algebehandling
+    vind_gul: 12.0
+    vind_roed: 16.0
+    regn_gul: 0.1             # mm/t – det må ikke regne, mens vi behandler (vådt tag er ok)
+    regn_roed: 0.5            # mm/t
+    regn_chance: 0.3          # mm/t – lille risiko for meget lidt regn er ok
+    regnfri_efter: 3          # timer – midlet skal kunne sidde (producenter siger typisk 4-6 t)
+  tagrender:
+    navn: Tagrender
+    vind_gul: 12.0
+    vind_roed: 16.0
+    regn_gul: 1.0             # mm/t – regn generer kun, når det er kraftigt
+    regn_roed: 3.0
+    regn_chance: 1.0
+  maling:
+    navn: Tagmaling
+    vind_gul: 12.0
+    vind_roed: 16.0
+    temp_min: 14.0            # °C – grøn fra 14 °C
+    temp_gul: 12.0            # °C – gul 12-14 °C, rød derunder
+    regn_chance: 0.1          # mm/t – al regn tæller; lille risiko for meget lidt regn giver gul
+    regn_lille: 0.3           # mm/t – "meget lidt regn": kilder under dette giver kun gul
+    fugt_gul: 80              # % RF – Flügger anbefaler 30-70 (80) % RF
+    fugt_roed: 92             # % RF
+    dugpunkt_margin: 3.0      # °C – luften skal være mindst 3 °C over dugpunktet
+    min_timer: 6              # en maledag kræver mindst så mange sammenhængende timer
+    toert_til: 20             # og det skal holde tørt til kl. 20 (malingen skal tørre)
 
 # Holdene kører fra basen. Køretider står i assets/koretider.json (tools/koretider.py).
 base:
@@ -30,8 +65,10 @@ koretid_tillaeg: 10         # % ekstra på køretiden (varevogn, trafik, tanke o
 # Siden opdateres hver 3. time på disse klokkeslæt (dansk tid, hel time).
 # Ændres de, skal tidsplanen i .github/workflows/vejr.yml også rettes.
 opdateringer: [5, 8, 11, 14]
-# Morgenmailen sendes ved dagens første kørsel efter dette tidspunkt.
+# Morgenmail (plan for i dag) og middagsmail (plan for i morgen) sendes ved
+# dagens første kørsel efter disse tidspunkter.
 morgenmail_fra: "04:30"
+middagsmail_fra: "11:00"
 
 # Siden ligger her (bruges i mail og til at hente sidste kørsel).
 side_url: ""

@@ -32,6 +32,9 @@ ul.anb li.advarsel{border-color:var(--roed);background:#fdf0f0}
 ul.anb li.info{border-color:#4a7bb7;background:#eef3fa}
 ul.anb .ik{font-size:18px;line-height:1.3;flex:none;width:20px;text-align:center}
 nav.faner{display:flex;gap:6px;position:sticky;top:0;z-index:5;background:var(--bg);padding:6px 0 8px}
+nav.faner.ydelser{position:static;padding-top:0}
+nav.faner.ydelser button{padding:8px 6px;font-size:15px}
+.rk .frost{display:block;font-size:13.5px;color:#1f5f9e;font-weight:600}
 nav.faner button{flex:1;font:inherit;font-weight:600;padding:10px 6px;border:1px solid var(--linje);background:#fff;border-radius:10px;color:var(--tekst);cursor:pointer}
 nav.faner button small{display:block;font-weight:400;font-size:12px;color:var(--svag)}
 nav.faner button[aria-selected=true]{background:var(--navy);border-color:var(--navy);color:#fff}
@@ -107,39 +110,57 @@ footer a{color:inherit}
   {% endfor %}
   </nav>
 
+  {% set alle_y = [] %}{% for d in res.dage %}{% for y in d.ydelser %}{% if y not in alle_y %}{% set _ = alle_y.append(y) %}{% endif %}{% endfor %}{% endfor %}
+  {% if alle_y|length > 1 %}
+  <nav class="faner ydelser" role="tablist" aria-label="Ydelse">
+  {% for y in alle_y %}
+    <button role="tab" data-y="{{ y }}" aria-selected="{{ 'true' if loop.first else 'false' }}">{{ res.ydelse_navne[y] }}</button>
+  {% endfor %}
+  </nav>
+  {% endif %}
+
   {% for d in res.dage %}{% set di = loop.index0 %}
-  <div class="dag" id="dag-{{ di }}" {% if di != fd %}hidden{% endif %}>
+  {% for yid in d.ydelser %}{% set yc = cfg.ydelser[yid] %}
+  <div class="dag" id="dag-{{ di }}-{{ yid }}" data-dag="{{ di }}" data-y="{{ yid }}" {% if di != fd or not loop.first %}hidden{% endif %}>
     <div class="grid2">
       <section class="kort">
-        <h2>Kort <small>– {{ d.label|lower }}</small></h2>
-        <svg class="dk" viewBox="-6 0 296 330" role="img" aria-label="Danmarkskort med status pr. landsdel">
-        {% for r in res.regioner %}{% set o = r.dage[di].oversigt %}
-          <a href="#r-{{ di }}-{{ r.id }}" aria-label="{{ r.navn }}: {{ STATUS_TEKST[o.status] }}">
+        <h2>{{ yc.navn }} <small>– {{ d.label|lower }}</small></h2>
+        <svg class="dk" viewBox="-6 0 296 330" role="img" aria-label="Danmarkskort med status pr. landsdel for {{ yc.navn|lower }}">
+        {% for r in res.regioner %}{% set o = r.dage[di].y[yid].oversigt %}
+          <a href="#r-{{ di }}-{{ yid }}-{{ r.id }}" aria-label="{{ r.navn }}: {{ STATUS_TEKST[o.status] }}">
             <path d="{{ kort.regioner[r.id] }}" fill="{{ FARVER[o.status] }}"><title>{{ r.navn }}: {{ STATUS_TEKST[o.status] }}</title></path>
           </a>
         {% endfor %}
-        {% for r in res.regioner %}{% set o = r.dage[di].oversigt %}{% set c = kort.centre[r.id] %}
+        {% for r in res.regioner %}{% set o = r.dage[di].y[yid].oversigt %}{% set c = kort.centre[r.id] %}
           {% if o.status %}
-          <text x="{{ c[0] }}" y="{{ c[1] - 3 }}" class="navn">{{ r.kort }}</text>
+          <text x="{{ c[0] }}" y="{{ c[1] - 3 }}" class="navn">{% if r.dage[di].frost.niveau %}❄ {% endif %}{{ r.kort }}</text>
           <text x="{{ c[0] }}" y="{{ c[1] + 8 }}" class="tal">{{ o.tmax|dk }}° · {{ o.stoed_max|dk }} m/s · ☂{{ (o.regn_doegn if o.regn_doegn is not none else o.regn_sum)|dk(1) }}</text>
           {% endif %}
         {% endfor %}
         </svg>
         <div class="forklaring">
-          <span><i class="prik" style="background:var(--groen)"></i>Godt: tørt, 4 °C+, lidt vind</span>
-          <span><i class="prik" style="background:var(--gul)"></i>Let regn/byger, 0–4 °C, frisk vind</span>
-          <span><i class="prik" style="background:var(--roed)"></i>Meget regn, frost eller hård blæst</span>
+        {% if yid == 'maling' %}
+          <span><i class="prik" style="background:var(--groen)"></i>Maledag: tørt til kl. {{ yc.toert_til }}, {{ yc.temp_min|dk }} °C+</span>
+          <span><i class="prik" style="background:var(--gul)"></i>Maledag med forbehold</span>
+          <span><i class="prik" style="background:var(--roed)"></i>Ingen maledag</span>
+        {% else %}
+          <span><i class="prik" style="background:var(--groen)"></i>Godt</span>
+          <span><i class="prik" style="background:var(--gul)"></i>Pas på (byger, frisk vind, let nattefrost)</span>
+          <span><i class="prik" style="background:var(--roed)"></i>{{ 'Regn, frost/ikke tøet eller hård blæst' if yid == 'algebehandling' else 'Frost/ikke tøet, kraftig regn eller hård blæst' }}</span>
+        {% endif %}
+          <span>❄ nattefrost</span>
         </div>
       </section>
 
       <section class="kort">
         <h2>Landsdele <small>– bedst først{% if res.base %}, inkl. køretid fra {{ res.base }}{% endif %}</small></h2>
         <div class="liste">
-        {% for r in res.regioner|sort(attribute='dage.' ~ di ~ '.oversigt.score', reverse=true) if r.dage[di].oversigt.status %}{% set o = r.dage[di].oversigt %}{% set k = o.koersel %}
-          <a class="rk" href="#r-{{ di }}-{{ r.id }}">
+        {% for r in res.regioner|sort(attribute='dage.' ~ di ~ '.y.' ~ yid ~ '.oversigt.score', reverse=true) if r.dage[di].y[yid].oversigt.status %}{% set o = r.dage[di].y[yid].oversigt %}{% set k = o.koersel %}{% set f = r.dage[di].frost %}
+          <a class="rk" href="#r-{{ di }}-{{ yid }}-{{ r.id }}">
             <span class="bar" style="background:{{ FARVER[o.status] }}"></span>
             <span><b>{{ r.navn }}</b>
-              <span class="forl">{{ o.forloeb }}</span>
+              <span class="forl">{% if yid == 'maling' %}{{ 'Maledag – ' if o.maledag else 'Ingen maledag – ' }}{% endif %}{{ o.forloeb }}</span>
+              {% if f.niveau %}<span class="frost">❄ {{ 'Hård' if f.niveau == 'haard' else 'Let' }} nattefrost ({{ f.nat_min|dk }} °C){% if f.toe_kl is not none %} – tøet ca. kl. {{ '%02d'|format(f.toe_kl) }}{% else %} – tør ikke rigtigt op{% endif %}</span>{% endif %}
               <span class="sm">{{ o.tmin|dk }} til {{ o.tmax|dk }} °C · stød {{ o.stoed_max|dk }} m/s{% if o.regn_doegn is not none %} · døgn {{ o.regn_doegn|dk(1) }} mm{% endif %}{% if o.regnchance is not none %} · regnchance {{ o.regnchance }} %{% endif %}</span>
               {% if k and res.base %}<span class="rute">{% if k.ingen %}Ingen brugbare timer efter {{ k.korer }} kørsel{% else %}Kør {{ k.afgang }} → fremme {{ k.ankomst }} · {{ {'groen':'godt','toert':'tørt','gul':'byger'}[k.type] }} til {{ k.til }} <span class="sm">({{ k.korer }})</span>{% endif %}</span>{% endif %}
             </span>
@@ -151,16 +172,16 @@ footer a{color:inherit}
     </div>
 
     <section class="kort">
-      <h2>Time for time <small>– kl. {{ '%02d'|format(cfg.arbejdsdag.fra) }}–{{ '%02d'|format(cfg.arbejdsdag.til + 1) }}, temperatur i feltet</small></h2>
+      <h2>Time for time <small>– {{ yc.navn|lower }}, kl. {{ '%02d'|format(cfg.arbejdsdag.fra) }}–{{ '%02d'|format(cfg.arbejdsdag.til + 1) }}, temperatur i feltet</small></h2>
       <div class="tabel-wrap">
       <table class="timer">
         <thead><tr><th class="reg">Landsdel</th>{% for h in range(cfg.arbejdsdag.fra, cfg.arbejdsdag.til + 1) %}<th>{{ '%02d'|format(h) }}</th>{% endfor %}</tr></thead>
         <tbody>
         {% for r in res.regioner %}
           <tr><th class="reg">{{ r.kort }}</th>
-          {% for t in r.dage[di].timer %}
+          {% for t in r.dage[di].y[yid].timer %}
             {% if t.n %}
-            <td class="{{ t.status }}{% if t.forbi %} forbi{% endif %}" style="background:{{ FARVER[t.status] }}" title="kl. {{ '%02d'|format(t.time) }}: {{ t.temp|dk(1) }} °C, vind {{ t.vind|dk }} (stød {{ t.stoed|dk }}) m/s, regn {{ t.regn|dk(1) }} mm, regnrisiko {{ t.regnrisiko }} %, {{ t.n }} kilder">{{ t.temp|dk }}°<small>{% if t.regn >= 0.1 %}☂{{ t.regn|dk(1) }}{% elif t.aarsager %}{% for a in t.aarsager %}{{ SYMBOL[a] }}{% endfor %}{% else %}&nbsp;{% endif %}</small></td>
+            <td class="{{ t.status }}{% if t.forbi %} forbi{% endif %}" style="background:{{ FARVER[t.status] }}" title="kl. {{ '%02d'|format(t.time) }}: {{ t.temp|dk(1) }} °C, vind {{ t.vind|dk }} (stød {{ t.stoed|dk }}) m/s, regn {{ t.regn|dk(1) }} mm, regnrisiko {{ t.regnrisiko }} %{% if t.fugt is not none %}, luftfugtighed {{ t.fugt|dk }} %{% endif %}, {{ t.n }} kilder">{{ t.temp|dk }}°<small>{% if t.regn >= 0.1 %}☂{{ t.regn|dk(1) }}{% elif t.aarsager %}{% for a in t.aarsager %}{{ SYMBOL[a] }}{% endfor %}{% else %}&nbsp;{% endif %}</small></td>
             {% else %}<td style="background:var(--ingen)">–</td>{% endif %}
           {% endfor %}
           </tr>
@@ -168,18 +189,18 @@ footer a{color:inherit}
         </tbody>
       </table>
       </div>
-      <div class="forklaring"><span>☂ regn</span><span>≋ vindstød</span><span>❄ kulde/frost</span><span>Falmede felter er passeret</span></div>
+      <div class="forklaring"><span>☂ regn</span><span>≋ vindstød</span><span>❄ frost/kulde</span>{% if yid == 'maling' %}<span>∿ fugtigt/dug</span>{% endif %}<span>Falmede felter er passeret</span></div>
     </section>
 
     <section class="kort">
       <h2>Detaljer og kilder <small>– tryk på en landsdel</small></h2>
-      {% for r in res.regioner %}{% set o = r.dage[di].oversigt %}
-      <details class="reg" id="r-{{ di }}-{{ r.id }}">
+      {% for r in res.regioner %}{% set o = r.dage[di].y[yid].oversigt %}
+      <details class="reg" id="r-{{ di }}-{{ yid }}-{{ r.id }}">
         <summary><span><i class="prik" style="background:{{ FARVER[o.status] }}"></i>{{ r.navn }}</span>
           {% if o.status %}<span class="badge {{ o.enighed }}">Enighed: {{ ENIGHED[o.enighed] }}</span>{% endif %}</summary>
         <div class="ind">
           {% if o.status %}
-          <p class="sm" style="margin:0 0 8px;color:var(--svag);font-size:13.5px">Målepunkter: {{ r.punkter|join(', ') }}. Værdierne er medianen af kilderne. For vind og regn bruges det værste punkt.</p>
+          <p class="sm" style="margin:0 0 8px;color:var(--svag);font-size:13.5px">Målepunkter: {{ r.punkter|join(', ') }}. Værdierne er medianen af kilderne. For vind, regn og frost bruges det værste punkt.</p>
           <table class="k">
             <thead><tr><th>Kilde</th><th>Regn i arbejdstid</th><th>Maks. stød</th><th>Maks. temp.</th></tr></thead>
             <tbody>
@@ -190,10 +211,10 @@ footer a{color:inherit}
             </tbody>
           </table>
           <table class="k" style="margin-top:10px">
-            <thead><tr><th>Kl.</th><th>Temp.</th><th>Vind (stød)</th><th>Regn</th><th>Regnrisiko</th><th>Kilder</th></tr></thead>
+            <thead><tr><th>Kl.</th><th>Temp.</th><th>Vind (stød)</th><th>Regn</th><th>Regnrisiko</th><th>Fugt</th><th>Kilder</th></tr></thead>
             <tbody>
-            {% for t in r.dage[di].timer if t.n %}
-              <tr><td><i class="prik" style="background:{{ FARVER[t.status] }}"></i>{{ '%02d'|format(t.time) }}</td><td>{{ t.temp|dk(1) }} °C</td><td>{{ t.vind|dk }} ({{ t.stoed|dk }}) m/s</td><td>{{ t.regn|dk(1) }} mm</td><td>{{ t.regnrisiko }} %</td><td>{{ t.n }}</td></tr>
+            {% for t in r.dage[di].y[yid].timer if t.n %}
+              <tr><td><i class="prik" style="background:{{ FARVER[t.status] }}"></i>{{ '%02d'|format(t.time) }}</td><td>{{ t.temp|dk(1) }} °C</td><td>{{ t.vind|dk }} ({{ t.stoed|dk }}) m/s</td><td>{{ t.regn|dk(1) }} mm</td><td>{{ t.regnrisiko }} %</td><td>{{ t.fugt|dk }} %</td><td>{{ t.n }}</td></tr>
             {% endfor %}
             </tbody>
           </table>
@@ -204,12 +225,17 @@ footer a{color:inherit}
     </section>
   </div>
   {% endfor %}
+  {% endfor %}
 </main>
 <footer>
-  <p><b>Sådan læses siden (algebehandling):</b> Grøn = tørvejr, mindst {{ cfg.graenser.temp_gul|dk }} °C og vindstød under {{ cfg.graenser.vindstoed_gul|dk }} m/s.
-  Rød = meget regn (fra {{ cfg.graenser.regn_roed|dk(1) }} mm i timen), frost (under {{ cfg.graenser.temp_roed|dk }} °C) eller hård blæst (stød over {{ cfg.graenser.vindstoed_roed|dk }} m/s). Gul = alt derimellem.
+  <p><b>Sådan læses siden.</b>
+  <b>Algebehandling:</b> det må ikke regne under behandlingen (vådt tag er ok, og en lille risiko for meget lidt regn er også ok), og det må ikke regne kraftigt de første {{ cfg.ydelser.algebehandling.regnfri_efter }} timer efter.
+  <b>Tagrender:</b> kan køres, når det ikke fryser; kun kraftig regn generer.
+  <b>Begge:</b> efter hård nattefrost (under {{ cfg.nattefrost.haard|dk }} °C) er det rødt, til temperaturen er over {{ cfg.nattefrost.toe_haard|dk }} °C; efter let nattefrost er det gult, til den er over {{ cfg.nattefrost.toe_let|dk }} °C. Uden nattefrost er det grønt, også ved få plusgrader.
+  <b>Tagmaling:</b> maledag kræver mindst {{ cfg.ydelser.maling.min_timer }} sammenhængende timer med mindst {{ cfg.ydelser.maling.temp_min|dk }} °C, luftfugtighed under {{ cfg.ydelser.maling.fugt_gul }} % og mindst {{ cfg.ydelser.maling.dugpunkt_margin|dk }} °C over dugpunktet (Flüggers anbefaling), og det skal holde tørt til kl. {{ cfg.ydelser.maling.toert_til }}.
+  <b>Vindstød:</b> grøn under {{ cfg.ydelser.algebehandling.vind_gul|dk }} m/s, gul til {{ cfg.ydelser.algebehandling.vind_roed|dk }} m/s, rød derover.
   En landsdel er grøn med mindst 7 gode timer mellem kl. {{ '%02d'|format(cfg.arbejdsdag.fra) }} og {{ '%02d'|format(cfg.arbejdsdag.til + 1) }}.
-  Tallet ved ☂ på kortet er den samlede nedbør i døgnet. Regnchancen er andelen af kilderne, der venter mindst 0,5 mm i arbejdstiden.
+  Tallet ved ☂ på kortet er den samlede nedbør i døgnet.
   {% if res.base %}Køretider fra {{ res.base }} er beregnet med OpenStreetMap plus {{ cfg.koretid_tillaeg }} % og tidligste afgang kl. {{ cfg.tidligste_afgang }}.{% endif %}</p>
   <p><b>Kilder:</b> {% for k, v in KILDER.items() %}{{ v.navn }} ({{ v.model }}){% if k in res.kilder_fejl %} – <b>svarede ikke</b>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}.
   Data fra DMI's frie data, MET Norway (CC BY 4.0) og <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0). Kortgrundlag: kommunegrænser via magnuslarsen/geoJSON-Danish-municipalities.
@@ -218,15 +244,22 @@ footer a{color:inherit}
 </footer>
 <script>
 (function(){
-  var knapper=document.querySelectorAll('nav.faner button');
-  function vis(i){
-    knapper.forEach(function(b){b.setAttribute('aria-selected',b.dataset.dag==i?'true':'false')});
-    document.querySelectorAll('.dag').forEach(function(d){d.hidden=d.id!=='dag-'+i});
+  var dag=document.querySelector('nav.faner:not(.ydelser) button[aria-selected=true]');
+  var st={dag:dag?dag.dataset.dag:'0',y:null};
+  var yk=document.querySelector('nav.ydelser button[aria-selected=true]');st.y=yk?yk.dataset.y:null;
+  function vis(){
+    var sek=document.querySelectorAll('.dag'),fundet=null;
+    sek.forEach(function(d){if(d.dataset.dag==st.dag&&(!st.y||d.dataset.y==st.y)&&!fundet)fundet=d});
+    if(!fundet)sek.forEach(function(d){if(d.dataset.dag==st.dag&&!fundet)fundet=d});
+    sek.forEach(function(d){d.hidden=d!==fundet});
+    document.querySelectorAll('nav.faner:not(.ydelser) button').forEach(function(b){b.setAttribute('aria-selected',b.dataset.dag==st.dag?'true':'false')});
+    document.querySelectorAll('nav.ydelser button').forEach(function(b){b.setAttribute('aria-selected',fundet&&b.dataset.y==fundet.dataset.y?'true':'false')});
   }
-  knapper.forEach(function(b){b.addEventListener('click',function(){vis(b.dataset.dag)})});
+  document.querySelectorAll('nav.faner:not(.ydelser) button').forEach(function(b){b.addEventListener('click',function(){st.dag=b.dataset.dag;vis()})});
+  document.querySelectorAll('nav.ydelser button').forEach(function(b){b.addEventListener('click',function(){st.y=b.dataset.y;vis()})});
   function aabnHash(){
-    var m=location.hash.match(/^#r-(\d)-/);if(!m)return;
-    vis(m[1]);var el=document.getElementById(location.hash.slice(1));
+    var m=location.hash.match(/^#r-(\d)-([a-z]+)-/);if(!m)return;
+    st.dag=m[1];st.y=m[2];vis();var el=document.getElementById(location.hash.slice(1));
     if(el){el.open=true;el.scrollIntoView({block:'start'})}
   }
   window.addEventListener('hashchange',aabnHash);aabnHash();

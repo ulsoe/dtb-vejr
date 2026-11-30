@@ -17,12 +17,12 @@ import requests
 log = logging.getLogger(__name__)
 
 
-def _indhold(res: dict, env) -> tuple[str, str, str]:
+def _indhold(res: dict, env, emne_start: str = "DTB Vejr") -> tuple[str, str, str]:
     ctx = res["_ctx"]
     html = env.get_template("mail.html.j2").render(**ctx)
     fd = res["dage"][res["fokusdag"]]
     top = res["anbefalinger"][0]["tekst"] if res["anbefalinger"] else ""
-    emne = f"DTB Vejr {fd['tekst']}: {top[:90]}"
+    emne = f"{emne_start} {fd['tekst']}: {top[:90]}"
     tekst = "\n".join(["DTB Vejr – " + fd["label"] + ", " + fd["tekst"], ""]
                       + ["• " + a["tekst"] for a in res["anbefalinger"]]
                       + ["", "Se kort og detaljer: " + (ctx["side_url"] or "(link mangler)")])
@@ -63,18 +63,18 @@ def _send_smtp(fra: str, til: list[str], emne: str, html: str, tekst: str) -> No
         s.send_message(msg)
 
 
-def send(res: dict, cfg: dict, env) -> bool:
+def send(res: dict, cfg: dict, env, emne_start: str = "DTB Vejr") -> bool:
     fra = os.environ.get("MAIL_FRA", "").strip()
     til = [m.strip() for m in os.environ.get("MAIL_TIL", "").split(",") if m.strip()]
     graph = all(os.environ.get(k) for k in ("GRAPH_TENANT_ID", "GRAPH_CLIENT_ID", "GRAPH_CLIENT_SECRET"))
     smtp = all(os.environ.get(k) for k in ("SMTP_HOST", "SMTP_USER", "SMTP_PASS"))
     if not (fra and til and (graph or smtp)):
-        log.warning("Morgenmail springes over – mangler afsender, modtagere eller adgang (Graph/SMTP).")
+        log.warning("Mail springes over – mangler afsender, modtagere eller adgang (Graph/SMTP).")
         return False
-    emne, html, tekst = _indhold(res, env)
+    emne, html, tekst = _indhold(res, env, emne_start)
     if graph:
         _send_graph(fra, til, emne, html)
     else:
         _send_smtp(fra, til, emne, html, tekst)
-    log.info("Morgenmail sendt til %d modtagere via %s", len(til), "Graph" if graph else "SMTP")
+    log.info("Mail sendt til %d modtagere via %s", len(til), "Graph" if graph else "SMTP")
     return True
