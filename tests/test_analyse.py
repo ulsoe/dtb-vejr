@@ -105,18 +105,22 @@ def test_aendring_siden_sidst(cfg):
     assert any(a["tekst"].startswith("Forværret siden kl. 05:10: Fyn") for a in res["anbefalinger"])
 
 
-def test_tidsrum_og_naeste_opdatering(cfg):
+def test_tidsplan_sommer_og_vinter(cfg):
+    import yaml as _y
+    wf = _y.safe_load((ROD / ".github" / "workflows" / "vejr.yml").read_text(encoding="utf-8"))
+    vinter_cron, sommer_cron = [c["cron"] for c in wf[True]["schedule"]]
+    vinter = datetime(2026, 12, 1, 9, 5, tzinfo=UTC)
+    sommer = datetime(2026, 6, 1, 9, 5, tzinfo=UTC)
+    assert byg.passer_tidsplan(cfg, vinter_cron, vinter) and not byg.passer_tidsplan(cfg, sommer_cron, vinter)
+    assert byg.passer_tidsplan(cfg, sommer_cron, sommer) and not byg.passer_tidsplan(cfg, vinter_cron, sommer)
+
+
+def test_naeste_opdatering(cfg):
     dk = analyse.TZ
-    assert not byg.i_tidsrum(cfg, datetime(2026, 12, 1, 4, 10, tzinfo=dk))
-    assert byg.i_tidsrum(cfg, datetime(2026, 12, 1, 4, 40, tzinfo=dk))
-    assert byg.i_tidsrum(cfg, datetime(2026, 6, 1, 20, 40, tzinfo=dk))
-    assert not byg.i_tidsrum(cfg, datetime(2026, 12, 1, 21, 10, tzinfo=dk))
-    # Sommertid: 02:40 UTC = 04:40 dansk tid
-    assert byg.i_tidsrum(cfg, datetime(2026, 6, 1, 2, 40, tzinfo=UTC))
-    assert byg.naeste_opdatering(cfg, datetime(2026, 12, 1, 10, 47, tzinfo=dk)) == "ca. kl. 11:15"
-    assert byg.naeste_opdatering(cfg, datetime(2026, 12, 1, 11, 16, tzinfo=dk)) == "ca. kl. 11:45"
-    assert byg.naeste_opdatering(cfg, datetime(2026, 12, 1, 20, 50, tzinfo=dk)) == "i morgen ca. kl. 04:45"
-    assert byg.naeste_opdatering(cfg, datetime(2026, 12, 1, 2, 0, tzinfo=dk)) == "ca. kl. 04:45"
+    assert byg.naeste_opdatering(cfg, datetime(2026, 12, 1, 2, 0, tzinfo=dk)) == "ca. kl. 05:05"
+    assert byg.naeste_opdatering(cfg, datetime(2026, 12, 1, 5, 10, tzinfo=dk)) == "ca. kl. 08:05"
+    assert byg.naeste_opdatering(cfg, datetime(2026, 12, 1, 11, 2, tzinfo=dk)) == "ca. kl. 11:05"
+    assert byg.naeste_opdatering(cfg, datetime(2026, 12, 1, 14, 30, tzinfo=dk)) == "i morgen ca. kl. 05:05"
 
 
 def test_morgenprognose_kun_i_dag():

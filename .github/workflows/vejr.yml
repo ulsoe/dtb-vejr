@@ -2,8 +2,10 @@ name: Vejroversigt
 
 on:
   schedule:
-    # Hver halve time. Scriptet springer selv kørsler uden for kl. 04:30-21:00 dansk tid over.
-    - cron: "10,40 * * * *"
+    # Kl. 05, 08, 11 og 14 dansk tid.
+    # Vintertid (UTC+1) og sommertid (UTC+2) – scriptet kører kun den, der passer til i dag.
+    - cron: "0 4,7,10,13 * * *"
+    - cron: "0 3,6,9,12 * * *"
   workflow_dispatch:
     inputs:
       mail:

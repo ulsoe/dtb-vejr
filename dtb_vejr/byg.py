@@ -38,11 +38,15 @@ def _min(hhmm: str) -> int:
     return int(h) * 60 + int(m)
 
 
-def i_tidsrum(cfg: dict, nu: datetime) -> bool:
-    """Skal en planlagt kørsel opdatere siden nu (dansk tid)?"""
-    n = nu.astimezone(analyse.TZ)
-    m = n.hour * 60 + n.minute
-    return _min(cfg["opdatering"]["fra"]) <= m <= _min(cfg["opdatering"]["til"])
+def passer_tidsplan(cfg: dict, cron: str, nu: datetime) -> bool:
+    """Passer GitHub-tidsplanen (UTC) til dansk tid i dag? Der ligger én for vinter- og én for sommertid.
+    Afgøres ud fra tidsplanen og ikke klokken, så en forsinket kørsel ikke springes over."""
+    try:
+        timer_utc = [int(h) for h in cron.split()[1].split(",")]
+    except (IndexError, ValueError):
+        return False
+    offset = int(nu.astimezone(analyse.TZ).utcoffset().total_seconds() // 3600)
+    return {(h + offset) % 24 for h in timer_utc} <= set(cfg["opdateringer"])
 
 
 def dk(x, dec=0):
@@ -53,14 +57,13 @@ def dk(x, dec=0):
 
 
 def naeste_opdatering(cfg, nu) -> str:
-    """Kørslerne starter kl. xx:10 og xx:40 og er klar ca. 5 min senere."""
+    """Kørslerne starter på hel time og er klar ca. 5 min senere."""
     n = nu.astimezone(analyse.TZ)
     m = n.hour * 60 + n.minute
-    naeste = next(s for s in range(n.hour * 60 + 15, n.hour * 60 + 120, 30) if s > m)
-    fra, til = _min(cfg["opdatering"]["fra"]) + 15, _min(cfg["opdatering"]["til"])
-    if naeste > til or m < fra - 45:
-        return f"{'i morgen ' if m > fra else ''}ca. kl. {fra // 60:02d}:{fra % 60:02d}"
-    return f"ca. kl. {naeste // 60 % 24:02d}:{naeste % 60:02d}"
+    senere = [h for h in sorted(cfg["opdateringer"]) if h * 60 + 5 > m]
+    if senere:
+        return f"ca. kl. {senere[0]:02d}:05"
+    return f"i morgen ca. kl. {min(cfg['opdateringer']):02d}:05"
 
 
 def hent_json(url: str, navn: str) -> dict | None:
@@ -129,8 +132,8 @@ def main(argv=None):
     cfg = laes_cfg()
     cfg["side_url"] = os.environ.get("SIDE_URL") or cfg.get("side_url") or ""
     nu = datetime.now(analyse.TZ)
-    if a.cron and not i_tidsrum(cfg, nu):
-        log.info("Kl. %s dansk tid er uden for opdateringstiden – springes over.", f"{nu:%H:%M}")
+    if a.cron and not passer_tidsplan(cfg, a.cron, nu):
+        log.info("Tidsplanen %s hører til den anden af sommer-/vintertid – springes over.", a.cron)
         with open(os.environ.get("GITHUB_OUTPUT", os.devnull), "a") as f:
             f.write("spring_over=true\n")
         return 0
