@@ -8,8 +8,12 @@ on:
     - cron: "0 3,6,9,12 * * *"
   workflow_dispatch:
     inputs:
+      testmail:
+        description: "Testmail: send planen for i dag og i morgen KUN til afsenderen"
+        type: boolean
+        default: false
       mail:
-        description: "Send også morgenmailen"
+        description: "Send planen for i dag til alle modtagere"
         type: boolean
         default: false
 
@@ -53,7 +57,7 @@ jobs:
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           MAIL_FRA: ${{ secrets.MAIL_FRA }}
           MAIL_TIL: ${{ secrets.MAIL_TIL }}
-        run: python -m dtb_vejr.byg --cron "${{ github.event.schedule }}" ${{ inputs.mail && '--mail' || '' }}
+        run: python -m dtb_vejr.byg --cron "${{ github.event.schedule }}" ${{ inputs.mail && '--mail' || '' }} ${{ inputs.testmail && '--testmail' || '' }}
       - if: steps.byg.outputs.spring_over != 'true'
         uses: actions/upload-pages-artifact@v3
         with:

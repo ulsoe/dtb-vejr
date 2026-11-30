@@ -358,3 +358,20 @@ def test_fliserens_overskyet_og_koldt_er_mulig(cfg):
     res = analyse.analyser(cfg, lav_data(cfg, nu=NU_OKT, basis={"sky": 95, "temp": 7.0}), {}, NU_OKT)
     o = region(res, "fyn", ydelse="fliserens")["oversigt"]
     assert o["status"] == "gul" and o["impregnering"]["niveau"] == "mulig"
+
+
+def test_testmail_kun_til_afsender(cfg, tmp_path, monkeypatch):
+    from dtb_vejr import kilder, mail
+    sendt = []
+    monkeypatch.setattr(kilder, "hent_alle", lambda p: (lab, {}))
+    lab = lav_data(cfg)
+    monkeypatch.setattr(byg, "hent_json", lambda url, navn: None)
+    monkeypatch.setattr(mail, "_send_graph", lambda fra, til, emne, html: sendt.append((fra, til, emne)))
+    for k, v in {"MAIL_FRA": "afsender@eksempel.dk", "MAIL_TIL": "a@eksempel.dk,b@eksempel.dk",
+                 "GRAPH_TENANT_ID": "t", "GRAPH_CLIENT_ID": "c", "GRAPH_CLIENT_SECRET": "s"}.items():
+        monkeypatch.setenv(k, v)
+    byg.main(["--ud", str(tmp_path), "--testmail"])
+    assert len(sendt) == 2
+    assert all(til == ["afsender@eksempel.dk"] and emne.startswith("[TEST]") for _, til, emne in sendt)
+    assert "plan for i morgen" in sendt[1][2]
+    assert (tmp_path / "mail.json").read_text() == "{}"  # testmails tæller ikke som sendt

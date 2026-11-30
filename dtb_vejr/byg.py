@@ -3,6 +3,7 @@
     python -m dtb_vejr.byg                  # byg site/index.html
     python -m dtb_vejr.byg --mail           # byg og send mail for dagen i fokus (test)
     python -m dtb_vejr.byg --mail-imorgen   # byg og send planen for i morgen (test)
+    python -m dtb_vejr.byg --testmail       # send begge planer KUN til afsenderen (MAIL_FRA)
     python -m dtb_vejr.byg --cron "0 4 * * *"   # bruges af GitHub: stop hvis tidsplanen ikke passer til dansk tid
 
 Planlagte kørsler sender selv:
@@ -140,6 +141,7 @@ def main(argv=None):
     ap.add_argument("--ud", default=str(ROD / "site"))
     ap.add_argument("--mail", action="store_true", help="send mail for dagen i fokus efter bygning")
     ap.add_argument("--mail-imorgen", action="store_true", help="send planen for i morgen efter bygning")
+    ap.add_argument("--testmail", action="store_true", help="send begge planer kun til afsenderen")
     ap.add_argument("--cron", default="", help="GitHub-tidsplanen, der startede kørslen")
     a = ap.parse_args(argv)
 
@@ -167,6 +169,11 @@ def main(argv=None):
     middagsmail = a.mail_imorgen or (bool(a.cron) and sendt.get("middag") != idag
                                      and m >= _min(cfg.get("middagsmail_fra", "11:00")))
 
+    if a.testmail:  # kun til afsenderen, og det registreres ikke som sendt
+        os.environ["MAIL_TIL"] = os.environ.get("MAIL_FRA", "")
+        a.mail = a.mail_imorgen = True
+        morgenmail = middagsmail = True
+
     ud = Path(a.ud)
     res = byg(cfg, nu, ud, forrige=forrige, morgen=behold)
     if morgenkoersel:
@@ -181,9 +188,10 @@ def main(argv=None):
         except Exception as e:
             log.error("Mail kunne ikke sendes: %s", e)
             return False
-    if morgenmail and send(mail_udgave(res, cfg, 0, forrige), cfg, env) and a.cron:
+    test = "[TEST] " if a.testmail else ""
+    if morgenmail and send(mail_udgave(res, cfg, 0, forrige), cfg, env, emne_start=test + "DTB Vejr") and a.cron:
         sendt["morgen"] = idag
-    if middagsmail and send(mail_udgave(res, cfg, 1), cfg, env, emne_start="DTB Vejr – plan for i morgen") and a.cron:
+    if middagsmail and send(mail_udgave(res, cfg, 1), cfg, env, emne_start=test + "DTB Vejr – plan for i morgen") and a.cron:
         sendt["middag"] = idag
     (ud / "mail.json").write_text(json.dumps(sendt), encoding="utf-8")
     return 0
