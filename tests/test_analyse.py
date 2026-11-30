@@ -367,6 +367,7 @@ def test_testmail_kun_til_afsender(cfg, tmp_path, monkeypatch):
     lab = lav_data(cfg)
     monkeypatch.setattr(byg, "hent_json", lambda url, navn: None)
     monkeypatch.setattr(mail, "_send_graph", lambda fra, til, emne, html: sendt.append((fra, til, emne)))
+    monkeypatch.delenv("MAIL_TEST_TIL", raising=False)
     for k, v in {"MAIL_FRA": "afsender@eksempel.dk", "MAIL_TIL": "a@eksempel.dk,b@eksempel.dk",
                  "GRAPH_TENANT_ID": "t", "GRAPH_CLIENT_ID": "c", "GRAPH_CLIENT_SECRET": "s"}.items():
         monkeypatch.setenv(k, v)
@@ -375,3 +376,17 @@ def test_testmail_kun_til_afsender(cfg, tmp_path, monkeypatch):
     assert all(til == ["afsender@eksempel.dk"] and emne.startswith("[TEST]") for _, til, emne in sendt)
     assert "plan for i morgen" in sendt[1][2]
     assert (tmp_path / "mail.json").read_text() == "{}"  # testmails tæller ikke som sendt
+
+
+def test_smtp_bruges_uden_graph(cfg, monkeypatch):
+    from dtb_vejr import mail
+    sendt = []
+    monkeypatch.setattr(mail, "_send_smtp", lambda fra, til, emne, html, tekst: sendt.append((fra, til)))
+    for k in ("GRAPH_TENANT_ID", "GRAPH_CLIENT_ID", "GRAPH_CLIENT_SECRET"):
+        monkeypatch.delenv(k, raising=False)
+    for k, v in {"MAIL_FRA": "x@gmail.com", "MAIL_TIL": "a@eksempel.dk", "SMTP_HOST": "smtp.gmail.com",
+                 "SMTP_USER": "x@gmail.com", "SMTP_PASS": "kode"}.items():
+        monkeypatch.setenv(k, v)
+    res = byg.byg(cfg, NU, __import__("pathlib").Path(__import__("tempfile").mkdtemp()), data=lav_data(cfg), fejl={})
+    assert mail.send(byg.mail_udgave(res, cfg, 0), cfg, byg.miljoe())
+    assert sendt == [("x@gmail.com", ["a@eksempel.dk"])]

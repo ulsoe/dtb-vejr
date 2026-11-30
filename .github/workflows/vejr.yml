@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       testmail:
-        description: "Testmail: send planen for i dag og i morgen KUN til afsenderen"
+        description: "Testmail: send planen for i dag og i morgen KUN til testmodtageren"
         type: boolean
         default: false
       mail:
@@ -57,6 +57,7 @@ jobs:
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           MAIL_FRA: ${{ secrets.MAIL_FRA }}
           MAIL_TIL: ${{ secrets.MAIL_TIL }}
+          MAIL_TEST_TIL: ${{ secrets.MAIL_TEST_TIL }}
         run: python -m dtb_vejr.byg --cron "${{ github.event.schedule }}" ${{ inputs.mail && '--mail' || '' }} ${{ inputs.testmail && '--testmail' || '' }}
       - if: steps.byg.outputs.spring_over != 'true'
         uses: actions/upload-pages-artifact@v3
