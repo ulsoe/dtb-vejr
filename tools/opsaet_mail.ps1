@@ -3,6 +3,7 @@ Opsætning af morgen-/middagsmail via Microsoft Graph (Microsoft 365).
 
 Kør i en almindelig PowerShell (ikke som administrator):
     powershell -ExecutionPolicy Bypass -File .\tools\opsaet_mail.ps1 -Afsender <din@adresse.dk>
+Driller login-vinduet, så tilføj -Enhedskode og log ind med en kode på https://microsoft.com/devicelogin.
 
 Scriptet:
   1. installerer Microsoft Graph- og Exchange Online-modulerne (kun for din bruger), hvis de mangler
@@ -17,7 +18,9 @@ Kan køres igen uden skade: findes appen, genbruges den, og der laves blot en ny
 param(
     [Parameter(Mandatory = $true)][string]$Afsender,
     [string]$Repo = "ulsoe/dtb-vejr",
-    [string]$AppNavn = "DTB Vejr mail"
+    [string]$AppNavn = "DTB Vejr mail",
+    # Brug en kode på https://microsoft.com/devicelogin i stedet for et browservindue
+    [switch]$Enhedskode
 )
 $ErrorActionPreference = "Stop"
 
@@ -36,8 +39,17 @@ foreach ($m in "Microsoft.Graph.Authentication", "Microsoft.Graph.Applications",
 }
 Import-Module Microsoft.Graph.Authentication, Microsoft.Graph.Applications
 
-Trin "Log ind på Microsoft (browser) – brug en administratorkonto"
-Connect-MgGraph -Scopes "Application.ReadWrite.All", "AppRoleAssignment.ReadWrite.All" -NoWelcome
+Trin "Log ind på Microsoft – brug en administratorkonto"
+$scopes = "Application.ReadWrite.All", "AppRoleAssignment.ReadWrite.All"
+if ($Enhedskode) {
+    Write-Host "  Åbn https://microsoft.com/devicelogin og indtast koden herunder." -ForegroundColor Yellow
+    Connect-MgGraph -Scopes $scopes -UseDeviceCode -NoWelcome
+} else {
+    # Windows' indbyggede login-vindue (WAM) gemmer sig let bag andre vinduer – brug en almindelig browserfane
+    Set-MgGraphOption -DisableLoginByWAM $true
+    Write-Host "  Der åbner en browserfane. Driller det, så kør scriptet igen med -Enhedskode." -ForegroundColor Yellow
+    Connect-MgGraph -Scopes $scopes -NoWelcome
+}
 $tenant = (Get-MgContext).TenantId
 
 Trin "Opretter appen '$AppNavn' med Mail.Send"
@@ -70,9 +82,14 @@ gh secret set GRAPH_CLIENT_ID -R $Repo --body $app.AppId
 gh secret set GRAPH_CLIENT_SECRET -R $Repo --body $pw.SecretText
 $pw = $null
 
-Trin "Begrænser appen til $Afsender (log ind i browseren igen)"
+Trin "Begrænser appen til $Afsender (log ind igen)"
 Import-Module ExchangeOnlineManagement
-Connect-ExchangeOnline -ShowBanner:$false
+if ($Enhedskode) {
+    Write-Host "  Åbn https://microsoft.com/devicelogin igen og indtast den nye kode." -ForegroundColor Yellow
+    Connect-ExchangeOnline -ShowBanner:$false -Device
+} else {
+    Connect-ExchangeOnline -ShowBanner:$false -DisableWAM
+}
 $politik = Get-ApplicationAccessPolicy -ErrorAction SilentlyContinue | Where-Object { $_.AppId -eq $app.AppId }
 if (-not $politik) {
     New-ApplicationAccessPolicy -AppId $app.AppId -PolicyScopeGroupId $Afsender -AccessRight RestrictAccess `
