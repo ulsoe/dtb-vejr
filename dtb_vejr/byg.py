@@ -170,6 +170,8 @@ def main(argv=None):
     middagsmail = a.mail_imorgen or (bool(a.cron) and sendt.get("middag") != idag
                                      and m >= _min(cfg.get("middagsmail_fra", "11:00")))
 
+    if not cfg.get("automatisk_mail", True):  # pause: kun mails, der startes i hånden
+        morgenmail, middagsmail = a.mail, a.mail_imorgen
     if a.testmail:  # kun til testmodtageren (ellers afsenderen), og det registreres ikke som sendt
         os.environ["MAIL_TIL"] = os.environ.get("MAIL_TEST_TIL") or os.environ.get("MAIL_FRA", "")
         a.mail = a.mail_imorgen = True

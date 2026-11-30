@@ -89,6 +89,8 @@ koretid_tillaeg: 10         # % ekstra på køretiden (varevogn, trafik, tanke o
 # Siden opdateres hver 3. time på disse klokkeslæt (dansk tid, hel time).
 # Ændres de, skal tidsplanen i .github/workflows/vejr.yml også rettes.
 opdateringer: [5, 8, 11, 14]
+# Sæt til true, når testmailen er kommet frem. Indtil da sendes kun testmails.
+automatisk_mail: false
 # Morgenmail (plan for i dag) og middagsmail (plan for i morgen) sendes ved
 # dagens første kørsel efter disse tidspunkter.
 morgenmail_fra: "04:30"
