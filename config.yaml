@@ -27,9 +27,12 @@ base:
 tidligste_afgang: "05:30"   # tidligste tidspunkt, holdene kører fra basen
 koretid_tillaeg: 10         # % ekstra på køretiden (varevogn, trafik, tanke op)
 
-# Kørsler (dansk tid). Bruges til teksten "næste opdatering".
-opdateringer: [5, 10, 15]
-morgenmail_time: 5
+# Siden opdateres hver halve time i dette tidsrum (dansk tid).
+opdatering:
+  fra: "04:30"
+  til: "21:00"
+# Morgenmailen sendes ved dagens første kørsel efter dette tidspunkt.
+morgenmail_fra: "04:30"
 
 # Siden ligger her (bruges i mail og til at hente sidste kørsel).
 side_url: ""

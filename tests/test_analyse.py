@@ -105,12 +105,25 @@ def test_aendring_siden_sidst(cfg):
     assert any(a["tekst"].startswith("Forværret siden kl. 05:10: Fyn") for a in res["anbefalinger"])
 
 
-def test_slot_time_sommer_og_vinter():
-    vinter = datetime(2026, 12, 1, 4, 30, tzinfo=UTC)
-    sommer = datetime(2026, 6, 1, 3, 30, tzinfo=UTC)
-    # Tidsplanen i vejr.yml: "40 2,3,7,8,12,13 * * *"
-    for t, forventet in ((vinter, [4, 5, 9, 10, 14, 15]), (sommer, [5, 6, 10, 11, 15, 16])):
-        assert [byg.slot_time(f"40 {h} * * *", t) for h in (2, 3, 7, 8, 12, 13)] == forventet
+def test_tidsrum_og_naeste_opdatering(cfg):
+    dk = analyse.TZ
+    assert not byg.i_tidsrum(cfg, datetime(2026, 12, 1, 4, 10, tzinfo=dk))
+    assert byg.i_tidsrum(cfg, datetime(2026, 12, 1, 4, 40, tzinfo=dk))
+    assert byg.i_tidsrum(cfg, datetime(2026, 6, 1, 20, 40, tzinfo=dk))
+    assert not byg.i_tidsrum(cfg, datetime(2026, 12, 1, 21, 10, tzinfo=dk))
+    # Sommertid: 02:40 UTC = 04:40 dansk tid
+    assert byg.i_tidsrum(cfg, datetime(2026, 6, 1, 2, 40, tzinfo=UTC))
+    assert byg.naeste_opdatering(cfg, datetime(2026, 12, 1, 10, 47, tzinfo=dk)) == "ca. kl. 11:15"
+    assert byg.naeste_opdatering(cfg, datetime(2026, 12, 1, 11, 16, tzinfo=dk)) == "ca. kl. 11:45"
+    assert byg.naeste_opdatering(cfg, datetime(2026, 12, 1, 20, 50, tzinfo=dk)) == "i morgen ca. kl. 04:45"
+    assert byg.naeste_opdatering(cfg, datetime(2026, 12, 1, 2, 0, tzinfo=dk)) == "ca. kl. 04:45"
+
+
+def test_morgenprognose_kun_i_dag():
+    nu = datetime(2026, 12, 1, 9, 0, tzinfo=analyse.TZ)
+    assert byg.morgen_i_dag({"genereret": "2026-12-01T04:42+01:00"}, nu)
+    assert not byg.morgen_i_dag({"genereret": "2026-11-30T04:42+01:00"}, nu)
+    assert not byg.morgen_i_dag(None, nu)
 
 
 def test_side_bygges(cfg, tmp_path):

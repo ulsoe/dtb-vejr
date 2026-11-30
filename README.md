@@ -2,8 +2,8 @@
 
 Arbejdsvejr for tagholdene i 8 landsdele (uden Bornholm). Siden samler prognoser fra fire kilder: DMI HARMONIE, yr.no/MET Norway samt ECMWF og DWD ICON via Open-Meteo.
 
-- **Siden** opdateres automatisk ca. kl. 05, 10 og 15 via GitHub Actions og ligger på GitHub Pages.
-- **Morgenmailen** sendes efter kørslen kl. 05, når SMTP-oplysningerne er lagt ind som repository secrets: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FRA` og `MAIL_TIL` (flere modtagere adskilles med komma).
+- **Siden** opdateres automatisk hver halve time fra kl. 04:30 til 21:00 via GitHub Actions og ligger på GitHub Pages. Skærmvisningen til kontoret ligger under `/skaerm/`.
+- **Morgenmailen** sendes ved dagens første kørsel efter kl. 04:30. Den kræver repository secrets `MAIL_FRA` og `MAIL_TIL` (flere modtagere adskilles med komma) plus adgang via Microsoft Graph (`GRAPH_TENANT_ID`, `GRAPH_CLIENT_ID`, `GRAPH_CLIENT_SECRET`) eller SMTP (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`).
 - **Grænser, arbejdstid og målepunkter** rettes i `config.yaml`.
 - **Manuel opdatering:** Gå til Actions → Vejroversigt → Run workflow.
 
