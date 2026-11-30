@@ -49,6 +49,6 @@
   </td></tr>
   {% endif %}
 </table>
-<div style="font-size:11px;color:#5b6773;padding:10px">Kilder: DMI, MET Norway (yr.no), ECMWF og DWD ICON via Open-Meteo.com. Prognoser er vejledende.</div>
+<div style="font-size:11px;color:#5b6773;padding:10px">Kilder: {% for k in aktive_kilder %}{{ KILDER[k].navn }}{% if not loop.last %}, {% endif %}{% endfor %}. Prognoser er vejledende.</div>
 </td></tr></table>
 </body></html>

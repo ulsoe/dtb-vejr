@@ -188,21 +188,26 @@ def hent_open_meteo(punkter: dict) -> dict:
     return ud
 
 
-def hent_alle(punkter: dict) -> tuple[dict, dict]:
-    """Henter alle kilder. Returnerer (data pr. kilde, fejl pr. kilde)."""
+def hent_alle(punkter: dict, aktive: list[str] | None = None) -> tuple[dict, dict]:
+    """Henter de aktive kilder (config.yaml: kilder). Returnerer (data pr. kilde, fejl pr. kilde)."""
+    aktive = list(KILDER) if aktive is None else aktive
     data, fejl = {}, {}
     for kode, fn in (("dmi", hent_dmi), ("yr", hent_yr)):
+        if kode not in aktive:
+            continue
         try:
             data[kode] = fn(punkter)
         except Exception as e:  # en kilde må gerne fejle uden at stoppe siden
             log.error("%s fejlede: %s", kode, e)
             fejl[kode] = str(e)
-    try:
-        data.update(hent_open_meteo(punkter))
-    except Exception as e:
-        log.error("Open-Meteo fejlede: %s", e)
-        for k in OM_MODELLER:
-            fejl[k] = str(e)
+    om = [k for k in OM_MODELLER if k in aktive]
+    if om:
+        try:
+            data.update({k: v for k, v in hent_open_meteo(punkter).items() if k in om})
+        except Exception as e:
+            log.error("Open-Meteo fejlede: %s", e)
+            for k in om:
+                fejl[k] = str(e)
     # Kilder uden data tæller som fejlet
     for k in list(data):
         if not any(data[k].values()):

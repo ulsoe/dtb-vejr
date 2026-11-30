@@ -100,7 +100,7 @@ def miljoe() -> Environment:
 def byg(cfg: dict, nu: datetime, ud: Path, data=None, fejl=None, forrige=None, morgen=None) -> dict:
     punkter = {f"{r['id']}/{i}": p for r in cfg["regioner"] for i, p in enumerate(r["punkter"])}
     if data is None:
-        data, fejl = kilder.hent_alle(punkter)
+        data, fejl = kilder.hent_alle(punkter, cfg.get("kilder"))
     if not data:
         raise SystemExit("Ingen kilder svarede – siden opdateres ikke denne gang.")
     kt_fil = ROD / "assets" / "koretider.json"
@@ -111,7 +111,8 @@ def byg(cfg: dict, nu: datetime, ud: Path, data=None, fejl=None, forrige=None, m
     ctx = dict(
         res=res, cfg=cfg, kort=kort, side_url=cfg.get("side_url") or "",
         opdateret=f"{analyse.dato_tekst(nu_dk.date())} kl. {nu_dk:%H:%M}",
-        naeste=naeste_opdatering(cfg, nu), antal_kilder=len(kilder.KILDER),
+        naeste=naeste_opdatering(cfg, nu), antal_kilder=len(cfg.get("kilder") or kilder.KILDER),
+        aktive_kilder=cfg.get("kilder") or list(kilder.KILDER),
     )
     env = miljoe()
     ud.mkdir(parents=True, exist_ok=True)
@@ -192,9 +193,9 @@ def main(argv=None):
             log.error("Mail kunne ikke sendes: %s", e)
             return False
     test = "[TEST] " if a.testmail else ""
-    if morgenmail and send(mail_udgave(res, cfg, 0, forrige), cfg, env, emne_start=test + "DTB Vejr") and a.cron:
+    if morgenmail and send(mail_udgave(res, cfg, 0, forrige), cfg, env, emne_start=test + "DTB Vejr") and not a.testmail:
         sendt["morgen"] = idag
-    if middagsmail and send(mail_udgave(res, cfg, 1), cfg, env, emne_start=test + "DTB Vejr – plan for i morgen") and a.cron:
+    if middagsmail and send(mail_udgave(res, cfg, 1), cfg, env, emne_start=test + "DTB Vejr – plan for i morgen") and not a.testmail:
         sendt["middag"] = idag
     (ud / "mail.json").write_text(json.dumps(sendt), encoding="utf-8")
     return 0

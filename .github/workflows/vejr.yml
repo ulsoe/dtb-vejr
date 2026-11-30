@@ -16,6 +16,10 @@ on:
         description: "Send planen for i dag til alle modtagere"
         type: boolean
         default: false
+      mail_imorgen:
+        description: "Send planen for i morgen til alle modtagere"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -58,7 +62,7 @@ jobs:
           MAIL_FRA: ${{ secrets.MAIL_FRA }}
           MAIL_TIL: ${{ secrets.MAIL_TIL }}
           MAIL_TEST_TIL: ${{ secrets.MAIL_TEST_TIL }}
-        run: python -m dtb_vejr.byg --cron "${{ github.event.schedule }}" ${{ inputs.mail && '--mail' || '' }} ${{ inputs.testmail && '--testmail' || '' }}
+        run: python -m dtb_vejr.byg --cron "${{ github.event.schedule }}" ${{ inputs.mail && '--mail' || '' }} ${{ inputs.testmail && '--testmail' || '' }} ${{ inputs.mail_imorgen && '--mail-imorgen' || '' }}
       - if: steps.byg.outputs.spring_over != 'true'
         uses: actions/upload-pages-artifact@v3
         with:

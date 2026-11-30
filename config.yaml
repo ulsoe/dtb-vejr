@@ -5,6 +5,11 @@ arbejdsdag:
   fra: 6     # første time der vurderes (kl. 06)
   til: 16    # sidste time der vurderes (kl. 16 = timen 16-17)
 
+# Prognosekilder. DMI og yr.no (MET Norway) er gratis, også til virksomheder.
+# ECMWF og ICON hentes via Open-Meteo, hvis gratis udgave kun er til ikke-kommerciel brug –
+# tilføj "ecmwf" og "icon" her, hvis I tegner et abonnement (og læg API-nøglen ind).
+kilder: [dmi, yr]
+
 # Hvilke ydelser der er i sæson hvornår (måned-dag, fx "11-20" = 20. november).
 # Den første ydelse i listen er den vigtigste: den kommer først i dagens plan og farver skærmvisningen.
 # Sæsonerne må ikke overlappe.
@@ -90,7 +95,7 @@ koretid_tillaeg: 10         # % ekstra på køretiden (varevogn, trafik, tanke o
 # Ændres de, skal tidsplanen i .github/workflows/vejr.yml også rettes.
 opdateringer: [5, 8, 11, 12, 14]   # kl. 12 er med for at sende planen for i morgen
 # Sæt til true, når testmailen er kommet frem. Indtil da sendes kun testmails.
-automatisk_mail: false
+automatisk_mail: true
 # Morgenmail (plan for i dag) og middagsmail (plan for i morgen) sendes ved
 # dagens første kørsel efter disse tidspunkter.
 morgenmail_fra: "04:30"

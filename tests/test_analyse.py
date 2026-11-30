@@ -309,7 +309,7 @@ def test_side_og_mails_bygges(cfg, tmp_path):
     cfg["base"]["navn"] = "Aulum"
     res = byg.byg(cfg, NU.replace(hour=11), tmp_path, data=lav_data(cfg), fejl={})
     html = (tmp_path / "index.html").read_text(encoding="utf-8")
-    assert "Algebehandling: bedst i" in html and "4 af 4 kilder" in html
+    assert "Algebehandling: bedst i" in html and "af 2 kilder" in html
     faner = [html.index(f'<button role="tab" data-y="{y}"') for y in ("algebehandling", "maling", "fliserens", "tagrender")]
     assert faner == sorted(faner)  # fast rækkefølge
     assert "Uden for sæson" in html
@@ -363,7 +363,7 @@ def test_fliserens_overskyet_og_koldt_er_mulig(cfg):
 def test_testmail_kun_til_afsender(cfg, tmp_path, monkeypatch):
     from dtb_vejr import kilder, mail
     sendt = []
-    monkeypatch.setattr(kilder, "hent_alle", lambda p: (lab, {}))
+    monkeypatch.setattr(kilder, "hent_alle", lambda p, aktive=None: (lab, {}))
     lab = lav_data(cfg)
     monkeypatch.setattr(byg, "hent_json", lambda url, navn: None)
     monkeypatch.setattr(mail, "_send_graph", lambda fra, til, emne, html: sendt.append((fra, til, emne)))
