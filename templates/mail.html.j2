@@ -28,7 +28,7 @@
           <div style="font-weight:700;font-size:15px">{{ r.navn }}</div>
           <div style="font-weight:600">{% if primaer == 'maling' %}{{ 'Maledag – ' if o.maledag else 'Ingen maledag – ' }}{% endif %}{{ o.forloeb }}</div>
           {% if f.niveau %}<div style="color:#1f5f9e;font-weight:600;font-size:13px">❄ {{ 'Hård' if f.niveau == 'haard' else 'Let' }} nattefrost ({{ f.nat_min|dk }} °C){% if f.toe_kl is not none %} – tøet ca. kl. {{ '%02d'|format(f.toe_kl) }}{% else %} – tør ikke rigtigt op{% endif %}</div>{% endif %}
-          <div style="color:#5b6773;font-size:13px">{{ o.tmin|dk }} til {{ o.tmax|dk }} °C · stød {{ o.stoed_max|dk }} m/s{% if o.regn_doegn is not none %} · døgn {{ o.regn_doegn|dk(1) }} mm{% endif %}{% if o.regnchance is not none %} · regnchance {{ o.regnchance }} %{% endif %}</div>
+          <div style="color:#5b6773;font-size:13px">{{ o.tmin|dk }} til {{ o.tmax|dk }} °C · vind {{ o.vind_max|dk }} ({{ o.stoed_max|dk }}) m/s{% if o.regn_doegn is not none %} · døgn {{ o.regn_doegn|dk(1) }} mm{% endif %}{% if o.regnchance is not none %} · regnchance {{ o.regnchance }} %{% endif %}</div>
           {% if k and res.base %}<div style="color:#14324a;font-weight:600;margin-top:2px">{% if k.ingen %}Ingen brugbare timer efter {{ k.korer }} kørsel{% else %}Kør {{ k.afgang }} → fremme {{ k.ankomst }} · {{ {'groen':'godt','toert':'tørt','gul':'byger'}[k.type] }} til {{ k.til }} <span style="font-weight:400;color:#5b6773">({{ k.korer }})</span>{% endif %}</div>{% endif %}
         </td>
         <td align="right" style="padding:9px 0;white-space:nowrap;vertical-align:top"><div style="font-weight:700;font-size:16px">{{ o.regn_sum|dk(1) }} mm</div><div style="color:#5b6773;font-size:11px">regn i arbejdstid</div></td>

@@ -138,7 +138,7 @@ footer a{color:inherit}
         {% for r in res.regioner %}{% set o = r.dage[di].y[yid].oversigt %}{% set c = kort.centre[r.id] %}
           {% if o.status %}
           <text x="{{ c[0] }}" y="{{ c[1] - 3 }}" class="navn">{% if r.dage[di].frost.niveau %}❄ {% endif %}{{ r.kort }}</text>
-          <text x="{{ c[0] }}" y="{{ c[1] + 8 }}" class="tal">{{ o.tmax|dk }}° · {{ o.stoed_max|dk }} m/s · ☂{{ (o.regn_doegn if o.regn_doegn is not none else o.regn_sum)|dk(1) }}</text>
+          <text x="{{ c[0] }}" y="{{ c[1] + 8 }}" class="tal">{{ o.tmax|dk }}° · {{ o.vind_max|dk }} ({{ o.stoed_max|dk }}) m/s · ☂{{ (o.regn_doegn if o.regn_doegn is not none else o.regn_sum)|dk(1) }}</text>
           {% endif %}
         {% endfor %}
         </svg>
@@ -166,7 +166,7 @@ footer a{color:inherit}
               <span class="forl">{% if yid == 'maling' %}{{ 'Maledag – ' if o.maledag else 'Ingen maledag – ' }}{% endif %}{{ o.forloeb }}</span>
               {% if yid == 'fliserens' and o.impregnering %}<span class="imp">{% if o.impregnering.niveau %}Imprægnér {{ o.impregnering.dag }} ({{ 'god dag' if o.impregnering.niveau == 'god' else 'mulig, ikke optimal' }}, op til {{ o.impregnering.tmax|dk }} °C{% if o.impregnering.sky is not none %}, {{ o.impregnering.sky }} % skyer{% endif %}){% elif o.impregnering.ukendt %}Imprægneringsdag uden for prognosen endnu{% else %}Ingen tør dag til imprægnering 1-3 dage efter{% endif %}</span>{% endif %}
               {% if f.niveau %}<span class="frost">❄ {{ 'Hård' if f.niveau == 'haard' else 'Let' }} nattefrost ({{ f.nat_min|dk }} °C){% if f.toe_kl is not none %} – tøet ca. kl. {{ '%02d'|format(f.toe_kl) }}{% else %} – tør ikke rigtigt op{% endif %}</span>{% endif %}
-              <span class="sm">{{ o.tmin|dk }} til {{ o.tmax|dk }} °C · stød {{ o.stoed_max|dk }} m/s{% if o.regn_doegn is not none %} · døgn {{ o.regn_doegn|dk(1) }} mm{% endif %}{% if o.regnchance is not none %} · regnchance {{ o.regnchance }} %{% endif %}</span>
+              <span class="sm">{{ o.tmin|dk }} til {{ o.tmax|dk }} °C · vind {{ o.vind_max|dk }} ({{ o.stoed_max|dk }}) m/s{% if o.regn_doegn is not none %} · døgn {{ o.regn_doegn|dk(1) }} mm{% endif %}{% if o.regnchance is not none %} · regnchance {{ o.regnchance }} %{% endif %}</span>
               {% if k and res.base %}<span class="rute">{% if k.ingen %}Ingen brugbare timer efter {{ k.korer }} kørsel{% else %}Kør {{ k.afgang }} → fremme {{ k.ankomst }} · {{ {'groen':'godt','toert':'tørt','gul':'byger'}[k.type] }} til {{ k.til }} <span class="sm">({{ k.korer }})</span>{% endif %}</span>{% endif %}
             </span>
             <span class="st">{{ o.regn_sum|dk(1) }} mm<br><span class="sm">regn i<br>arbejdstid</span></span>
@@ -239,6 +239,7 @@ footer a{color:inherit}
   <b>Fliserensning:</b> rens kan laves i regnvejr, men der skal komme en tør dag til imprægnering {{ cfg.ydelser.fliserens.impraegnering.dage_efter_min }}-{{ cfg.ydelser.fliserens.impraegnering.dage_efter_max }} dage efter: tørt fra kl. {{ cfg.ydelser.fliserens.impraegnering.toert_foer_fra }} dagen før til kl. {{ '%02d'|format(cfg.ydelser.fliserens.impraegnering.toert_efter_til) }} dagen efter og mindst {{ cfg.ydelser.fliserens.impraegnering.temp_min|dk }} °C. En god dag har mindst {{ cfg.ydelser.fliserens.impraegnering.temp_god|dk }} °C og mest sol.
   <b>Begge:</b> efter hård nattefrost (under {{ cfg.nattefrost.haard|dk }} °C) er det rødt, til temperaturen er over {{ cfg.nattefrost.toe_haard|dk }} °C; efter let nattefrost er det gult, til den er over {{ cfg.nattefrost.toe_let|dk }} °C. Uden nattefrost er det grønt, også ved få plusgrader.
   <b>Maling af tag:</b> maledag kræver mindst {{ cfg.ydelser.maling.min_timer }} sammenhængende timer med mindst {{ cfg.ydelser.maling.temp_min|dk }} °C, luftfugtighed under {{ cfg.ydelser.maling.fugt_gul }} % og mindst {{ cfg.ydelser.maling.dugpunkt_margin|dk }} °C over dugpunktet (Flüggers anbefaling), og det skal holde tørt til kl. {{ cfg.ydelser.maling.toert_til }}.
+  <b>Vind</b> vises som middelvind (vindstød) i m/s, som hos DMI. Farverne følger vindstødet.
   <b>Vindstød:</b> grøn under {{ cfg.ydelser.algebehandling.vind_gul|dk }} m/s, gul til {{ cfg.ydelser.algebehandling.vind_roed|dk }} m/s, rød derover.
   En landsdel er grøn med mindst 7 gode timer mellem kl. {{ '%02d'|format(cfg.arbejdsdag.fra) }} og {{ '%02d'|format(cfg.arbejdsdag.til + 1) }}.
   Tallet ved ☂ på kortet er den samlede nedbør i døgnet.

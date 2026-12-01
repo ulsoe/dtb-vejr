@@ -326,6 +326,7 @@ def _oversigt(yid: str, y: dict, timer: list[dict], alle: list[dict], kilder: li
         "vindue_ikke_roed": laengste(timer, lambda t: t["status"] in (GROEN, GUL)),
         "tmin": min(temps) if temps else None, "tmax": max(temps) if temps else 0,
         "stoed_max": max(t["stoed"] for t in gyldige), "regn_sum": regn_sum,
+        "vind_max": max((t["vind"] or 0) for t in gyldige),
         "regnrisiko_max": max(t["regnrisiko"] for t in gyldige),
         "regnchance": round(100 * sum(1 for s in summer if s >= 0.5) / len(summer)) if summer else None,
         "hovedaarsag": aarsager.most_common(1)[0][0] if aarsager else None,
@@ -679,7 +680,7 @@ def anbefalinger(res: dict, cfg: dict, forrige: dict | None, fd: int | None = No
         naeste = [r["navn"] for r, d in rs[1:2] if ov(d, yid)["status"] != ROED and ov(d, yid)["score"] >= o["score"] - 1.5]
         frost = frost_tekst(o.get("frost") or {})
         detaljer = f"{o['forloeb'].lower()}" + (f", {frost[0].lower() + frost[1:]}" if frost else "") + \
-            f", {_temp_tekst(o)}, vindstød op til {o['stoed_max']:.0f} m/s, {mm(o['regn_sum'])} i arbejdstiden."
+            f", {_temp_tekst(o)}, vind op til {o['vind_max']:.0f} m/s (stød {o['stoed_max']:.0f}), {mm(o['regn_sum'])} i arbejdstiden."
         if yid == "tagrender" and i > 0:
             # Tagrender kan næsten altid køres – nævn kun, hvor/hvornår det først er tøet
             senere, aldrig = [], []
@@ -845,7 +846,7 @@ def kompakt(res: dict) -> dict:
         "genereret": res["genereret"],
         "regioner": [
             {"id": r["id"], "dage": [{"dato": d["dato"], "oversigt": {
-                k: d["oversigt"].get(k) for k in ("status", "groenne", "score", "regn_sum", "regn_doegn", "stoed_max")}}
+                k: d["oversigt"].get(k) for k in ("status", "groenne", "score", "regn_sum", "regn_doegn", "vind_max", "stoed_max")}}
                 for d in r["dage"]]}
             for r in res["regioner"]
         ],
