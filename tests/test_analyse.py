@@ -11,7 +11,7 @@ ROD = Path(__file__).resolve().parent.parent
 UTC = ZoneInfo("UTC")
 
 NU = datetime(2026, 11, 28, 5, 10, tzinfo=analyse.TZ)          # algebehandling + tagrender
-NU_SOMMER = datetime(2026, 6, 15, 5, 10, tzinfo=analyse.TZ)    # maling + algebehandling + fliserens
+NU_SOMMER = datetime(2026, 6, 15, 5, 10, tzinfo=analyse.TZ)    # algebehandling + maling + fliserens
 NU_OKT = datetime(2026, 10, 12, 5, 10, tzinfo=analyse.TZ)      # algebehandling + fliserens
 NU_NOV = datetime(2026, 11, 5, 5, 10, tzinfo=analyse.TZ)       # kun algebehandling
 
@@ -53,7 +53,7 @@ def statusser(res, rid, ydelse="algebehandling", dag=0):
 # ---------------------------------------------------------------- sæsoner
 def test_saesoner(cfg):
     assert analyse.aktive_ydelser(cfg, date(2026, 11, 28)) == ["algebehandling", "tagrender"]
-    assert analyse.aktive_ydelser(cfg, date(2026, 6, 15)) == ["maling", "algebehandling", "fliserens"]
+    assert analyse.aktive_ydelser(cfg, date(2026, 6, 15)) == ["algebehandling", "maling", "fliserens"]
     assert analyse.aktive_ydelser(cfg, date(2026, 10, 12)) == ["algebehandling", "fliserens"]
     assert analyse.aktive_ydelser(cfg, date(2026, 11, 5)) == ["algebehandling"]
     assert analyse.aktive_ydelser(cfg, date(2026, 3, 1)) == ["algebehandling", "fliserens"]
@@ -152,7 +152,9 @@ def test_maledag(cfg):
     res = analyse.analyser(cfg, lav_data(cfg, nu=NU_SOMMER, basis=SOMMER), {}, NU_SOMMER)
     o = region(res, "fyn", ydelse="maling")["oversigt"]
     assert o["maledag"] and o["status"] == "groen"
-    assert res["anbefalinger"][0]["tekst"].startswith("Maledag i dag i")
+    # Algebehandling er stadig hovedsagen; maling nævnes som bemærkning om malervejr
+    assert res["anbefalinger"][0]["tekst"].startswith("Algebehandling: bedst i")
+    assert any(a["tekst"].startswith("Malervejr på vej: i dag–") for a in res["anbefalinger"])
 
 
 @pytest.mark.parametrize("aendring,maledag,status", [
@@ -185,10 +187,17 @@ def test_maling_lille_risiko_for_lidt_regn_tages_med(cfg):
     assert {t["time"]: t["status"] for t in o["timer"]}[12] == "gul"
 
 
-def test_ingen_maledag_foreslaar_alger(cfg):
+def test_ingen_malervejr_ingen_bemaerkning(cfg):
     res = analyse.analyser(cfg, lav_data(cfg, nu=NU_SOMMER, basis={"temp": 10.0}), {}, NU_SOMMER)
-    assert res["anbefalinger"][0]["tekst"].startswith("Ingen maledag i dag")
-    assert "algebehandling" in res["anbefalinger"][0]["tekst"]
+    assert res["anbefalinger"][0]["tekst"].startswith("Algebehandling: bedst i")
+    assert not any("Malervejr" in a["tekst"] or "maledag" in a["tekst"].lower() for a in res["anbefalinger"])
+
+
+def test_en_enkelt_maledag_giver_ingen_bemaerkning(cfg):
+    # Kun i dag er varm nok
+    data = lav_data(cfg, nu=NU_SOMMER, basis=SOMMER, vejr=lambda k, r, h, d: {"temp": 10.0} if d > 0 else None)
+    res = analyse.analyser(cfg, data, {}, NU_SOMMER)
+    assert not any(a["tekst"].startswith("Malervejr") for a in res["anbefalinger"])
 
 
 # ---------------------------------------------------------------- generelt
@@ -284,8 +293,8 @@ def test_kl_10_koersel_starter_efter_nu(cfg):
 def test_tidsplan_sommer_og_vinter(cfg):
     wf = yaml.safe_load((ROD / ".github" / "workflows" / "vejr.yml").read_text(encoding="utf-8"))
     vinter_cron, sommer_cron = [c["cron"] for c in wf[True]["schedule"]]
-    vinter = datetime(2026, 12, 1, 9, 5, tzinfo=UTC)
-    sommer = datetime(2026, 6, 1, 9, 5, tzinfo=UTC)
+    vinter = datetime(2026, 12, 1, 10, 5, tzinfo=UTC)   # kl. 11:05 dansk tid
+    sommer = datetime(2026, 6, 1, 9, 5, tzinfo=UTC)    # kl. 11:05 dansk tid
     assert byg.passer_tidsplan(cfg, vinter_cron, vinter) and not byg.passer_tidsplan(cfg, sommer_cron, vinter)
     assert byg.passer_tidsplan(cfg, sommer_cron, sommer) and not byg.passer_tidsplan(cfg, vinter_cron, sommer)
 
@@ -390,3 +399,34 @@ def test_smtp_bruges_uden_graph(cfg, monkeypatch):
     res = byg.byg(cfg, NU, __import__("pathlib").Path(__import__("tempfile").mkdtemp()), data=lav_data(cfg), fejl={})
     assert mail.send(byg.mail_udgave(res, cfg, 0), cfg, byg.miljoe())
     assert sendt == [("x@gmail.com", ["a@eksempel.dk"])]
+
+
+def test_for_sen_kørsel_springes_over(cfg):
+    wf = yaml.safe_load((ROD / ".github" / "workflows" / "vejr.yml").read_text(encoding="utf-8"))
+    vinter_cron = wf[True]["schedule"][0]["cron"]
+    assert byg.passer_tidsplan(cfg, vinter_cron, datetime(2026, 12, 1, 11, 20, tzinfo=analyse.TZ))
+    assert not byg.passer_tidsplan(cfg, vinter_cron, datetime(2026, 12, 2, 0, 58, tzinfo=analyse.TZ))
+
+
+def test_planlaegger():
+    from dtb_vejr import planlaegger
+    tz = analyse.TZ
+    p = planlaegger.plan([5, 8, 11, 12, 14], datetime(2026, 12, 1, 10, 30, tzinfo=tz))
+    assert p["koer"] and p["sov"] == 30 * 60 and p["naeste"].hour == 11
+    p = planlaegger.plan([5, 8, 11, 12, 14], datetime(2026, 12, 1, 11, 0, 30, tzinfo=tz))  # lige efter start
+    assert p["naeste"].hour == 12
+    p = planlaegger.plan([5, 8, 11, 12, 14], datetime(2026, 12, 1, 14, 5, tzinfo=tz))      # natten deles op
+    assert not p["koer"] and p["naeste"].day == 2 and p["naeste"].hour == 5
+
+
+def test_dag_med_delvis_prognose_bliver_ikke_roed(cfg):
+    data = lav_data(cfg, nu=NU_NOV)
+    for k in data:  # fjern dag 2 fra kl. 10
+        for serie in data[k].values():
+            for t in list(serie):
+                lokal = t.astimezone(analyse.TZ)
+                if lokal.date() == NU_NOV.date() + timedelta(days=2) and lokal.hour >= 10:
+                    del serie[t]
+    res = analyse.analyser(cfg, data, {}, NU_NOV)
+    o = region(res, "fyn", dag=2)["oversigt"]
+    assert o["status"] == "groen" and o["delvis"]

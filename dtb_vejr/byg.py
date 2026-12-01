@@ -53,7 +53,12 @@ def passer_tidsplan(cfg: dict, cron: str, nu: datetime) -> bool:
     except (IndexError, ValueError):
         return False
     offset = int(nu.astimezone(analyse.TZ).utcoffset().total_seconds() // 3600)
-    return {(h + offset) % 24 for h in timer_utc} <= set(cfg["opdateringer"])
+    if not {(h + offset) % 24 for h in timer_utc} <= set(cfg["opdateringer"]):
+        return False
+    # GitHub kan forsinke kørsler i timevis – mere end 1,5 time efter et tidspunkt er de for gamle
+    n = nu.astimezone(analyse.TZ)
+    m = n.hour * 60 + n.minute
+    return any(0 <= m - h * 60 <= 90 for h in cfg["opdateringer"])
 
 
 def dk(x, dec=0):
@@ -143,6 +148,7 @@ def main(argv=None):
     ap.add_argument("--mail", action="store_true", help="send mail for dagen i fokus efter bygning")
     ap.add_argument("--mail-imorgen", action="store_true", help="send planen for i morgen efter bygning")
     ap.add_argument("--testmail", action="store_true", help="send begge planer kun til afsenderen")
+    ap.add_argument("--planlagt", action="store_true", help="startet af planlæggeren (som en planlagt kørsel)")
     ap.add_argument("--cron", default="", help="GitHub-tidsplanen, der startede kørslen")
     a = ap.parse_args(argv)
 
@@ -166,9 +172,10 @@ def main(argv=None):
     # Hvilke mails er allerede sendt i dag?
     idag = nu.date().isoformat()
     sendt = hent_json(cfg["side_url"], "mail.json") or {}
-    morgenmail = a.mail or (bool(a.cron) and sendt.get("morgen") != idag
+    planlagt = bool(a.cron) or a.planlagt
+    morgenmail = a.mail or (planlagt and sendt.get("morgen") != idag
                             and _min(cfg.get("morgenmail_fra", "04:30")) <= m < _min(cfg.get("morgenmail_til", "09:00")))
-    middagsmail = a.mail_imorgen or (bool(a.cron) and sendt.get("middag") != idag
+    middagsmail = a.mail_imorgen or (planlagt and sendt.get("middag") != idag
                                      and m >= _min(cfg.get("middagsmail_fra", "11:00")))
 
     if not cfg.get("automatisk_mail", True):  # pause: kun mails, der startes i hånden

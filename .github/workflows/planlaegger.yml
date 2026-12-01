@@ -1,0 +1,42 @@
+name: Planlægger
+
+# GitHubs tidsplan kan være timevis forsinket. Planlæggeren venter selv til næste opdateringstidspunkt
+# (config.yaml: opdateringer), starter Vejroversigt på minuttet og starter så sig selv igen.
+# Den timelige tidsplan herunder er kun en reserve, der genstarter kæden, hvis den skulle gå i stå.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 * * * *"
+
+permissions:
+  actions: write
+  contents: read
+
+# Der må kun være én planlægger ad gangen – en ny afløser den gamle.
+concurrency:
+  group: planlaegger
+  cancel-in-progress: true
+
+jobs:
+  vent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pyyaml tzdata requests jinja2
+      - id: plan
+        run: python -m dtb_vejr.planlaegger
+      - name: Vent til ${{ steps.plan.outputs.naeste }}
+        run: sleep ${{ steps.plan.outputs.sov }}
+      - name: Start opdateringen
+        if: steps.plan.outputs.koer == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run vejr.yml -R ${{ github.repository }} -f planlagt=true
+      - name: Start næste planlægger
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run planlaegger.yml -R ${{ github.repository }}

@@ -121,27 +121,46 @@ def hent_dmi(punkter: dict, genforsoeg: int = DMI_GENFORSOEG, pause: float = DMI
 
 
 # ---------------------------------------------------------------- MET Norway (yr)
+def _yr_serie(timeseries: list) -> dict:
+    """yr.no har timeværdier ca. 2,5 døgn frem og derefter 6-timers værdier (op til ca. 9 døgn).
+    6-timers værdierne fordeles på timer: temperatur interpoleres lineært, nedbøren deles ligeligt,
+    og mangler vindstød, anslås de til 1,5 x middelvinden."""
+    serie = {}
+    rk = [(_utc(ts["time"]), ts["data"]) for ts in timeseries]
+    for i, (t, data) in enumerate(rk):
+        d = data["instant"]["details"]
+        vind = d.get("wind_speed")
+        stoed = d.get("wind_speed_of_gust") or (round(vind * 1.5, 1) if vind is not None else None)
+        felles = {"vind": vind, "stoed": stoed, "fugt": d.get("relative_humidity"),
+                  "dug": d.get("dew_point_temperature"), "sky": d.get("cloud_area_fraction")}
+        n1, n6 = data.get("next_1_hours"), data.get("next_6_hours")
+        if n1:
+            serie[t] = dict(felles, temp=d.get("air_temperature"), regn=n1["details"].get("precipitation_amount", 0.0))
+        elif n6:
+            t0 = d.get("air_temperature")
+            nxt = rk[i + 1] if i + 1 < len(rk) else None
+            t1 = nxt[1]["instant"]["details"].get("air_temperature") if nxt else t0
+            timer = int((nxt[0] - t).total_seconds() // 3600) if nxt else 6
+            timer = max(1, min(timer, 6))
+            total = n6["details"].get("precipitation_amount", 0.0)
+            regn = total / 6
+            if total >= 0.5:  # regn i blokken må ikke forsvinde, når den fordeles på 6 timer
+                regn = max(regn, 0.1)
+            for h in range(timer):
+                tt = t + timedelta(hours=h)
+                if tt in serie:
+                    continue
+                temp = None if t0 is None or t1 is None else round(t0 + (t1 - t0) * h / timer, 1)
+                serie[tt] = dict(felles, temp=temp, regn=round(regn, 2), grov=True)
+    return serie
+
+
 def hent_yr(punkter: dict) -> dict:
     url = "https://api.met.no/weatherapi/locationforecast/2.0/complete"
     ud = {}
     for pid, p in punkter.items():
         data = _hent(url, {"lat": round(p["lat"], 3), "lon": round(p["lon"], 3)})
-        serie = {}
-        for ts in data["properties"]["timeseries"]:
-            n1 = ts["data"].get("next_1_hours")
-            if not n1:
-                continue  # kun timeopløste værdier (ca. 2,5 døgn frem)
-            d = ts["data"]["instant"]["details"]
-            serie[_utc(ts["time"])] = {
-                "temp": d.get("air_temperature"),
-                "vind": d.get("wind_speed"),
-                "stoed": d.get("wind_speed_of_gust", d.get("wind_speed")),
-                "regn": n1["details"].get("precipitation_amount", 0.0),
-                "fugt": d.get("relative_humidity"),
-                "dug": d.get("dew_point_temperature"),
-                "sky": d.get("cloud_area_fraction"),
-            }
-        ud[pid] = serie
+        ud[pid] = _yr_serie(data["properties"]["timeseries"])
         time.sleep(0.2)
     return ud
 

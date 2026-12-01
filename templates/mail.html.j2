@@ -5,7 +5,7 @@
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:12px">
   <tr><td style="background:#14324a;color:#ffffff;padding:16px 20px;border-radius:12px 12px 0 0">
     <div style="font-size:20px;font-weight:700">Plan for {{ d.label|lower }}, {{ d.tekst }}</div>
-    <div style="font-size:13px;opacity:.85">{% for y in d.ydelser %}{{ res.ydelse_navne[y] }}{% if not loop.last %} · {% endif %}{% endfor %} · opdateret {{ opdateret }} · {{ res.kilder_ok|length }} af {{ antal_kilder }} kilder</div>
+    <div style="font-size:13px;opacity:.85">{{ res.ydelse_navne[primaer] }} · opdateret {{ opdateret }} · {{ res.kilder_ok|length }} af {{ antal_kilder }} kilder</div>
   </td></tr>
   {% if side_url %}
   <tr><td style="padding:14px 20px 0">
@@ -36,16 +36,6 @@
     </table>
     {% endfor %}
   </td></tr>
-  {% for yid in d.ydelser[1:] %}
-  <tr><td style="padding:8px 20px 4px">
-    <div style="font-size:16px;font-weight:700;margin:10px 0 4px">{{ res.ydelse_navne[yid] }}</div>
-    {% set ns = namespace(n=0) %}
-    {% for r in res.regioner|sort(attribute='dage.' ~ fd ~ '.y.' ~ yid ~ '.oversigt.score', reverse=true) if r.dage[fd].y[yid].oversigt.status and r.dage[fd].y[yid].oversigt.status != 'roed' %}{% set o = r.dage[fd].y[yid].oversigt %}{% set ns.n = ns.n + 1 %}{% set v = o.vindue or o.vindue_ikke_roed %}
-    <div style="font-size:14px;padding:4px 0;border-top:1px solid #dde2e8"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:{{ FARVER[o.status] }};margin-right:6px"></span><b>{{ r.kort }}</b>{% if v %} kl. {{ '%02d'|format(v[0]) }}–{{ '%02d'|format(v[1] + 1) }}{% endif %} <span style="color:#5b6773">· {{ o.forloeb|lower }}{% if yid == 'fliserens' and o.impregnering and o.impregnering.niveau %} · imprægnér {{ o.impregnering.dag }}{% endif %}</span></div>
-    {% endfor %}
-    {% if ns.n == 0 %}<div style="font-size:14px;color:#5b6773">Ikke muligt nogen steder {{ d.label|lower }}.</div>{% endif %}
-  </td></tr>
-  {% endfor %}
   <tr><td style="padding:4px 20px">
     <div style="font-size:12px;color:#5b6773;padding:8px 0">Grøn = godt, gul = pas på, rød = stop. Efter hård nattefrost skal tagene tø, før vi går i gang. Arbejdstid kl. {{ '%02d'|format(cfg.arbejdsdag.fra) }}–{{ '%02d'|format(cfg.arbejdsdag.til + 1) }}{% if res.base %}, tidligste afgang kl. {{ cfg.tidligste_afgang }}{% endif %}.</div>
   </td></tr>

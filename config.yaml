@@ -11,12 +11,13 @@ arbejdsdag:
 kilder: [dmi, yr]
 
 # Hvilke ydelser der er i sæson hvornår (måned-dag, fx "11-20" = 20. november).
-# Den første ydelse i listen er den vigtigste: den kommer først i dagens plan og farver skærmvisningen.
+# Algebehandling er altid den vigtigste og står først: planen, mailen og skærmen handler om den.
+# De andre ydelser får kun en kort linje. Maling nævnes, når der er malervejr på vej (2+ maledage i træk).
 # Sæsonerne må ikke overlappe.
 saesoner:
   - {fra: "01-01", til: "02-28", ydelser: [algebehandling, tagrender]}              # antagelse – ret ved behov
   - {fra: "03-01", til: "03-31", ydelser: [algebehandling, fliserens]}
-  - {fra: "04-01", til: "09-30", ydelser: [maling, algebehandling, fliserens]}      # mal hver dag, det kan lade sig gøre
+  - {fra: "04-01", til: "09-30", ydelser: [algebehandling, maling, fliserens]}
   - {fra: "10-01", til: "10-31", ydelser: [algebehandling, fliserens]}
   - {fra: "11-01", til: "11-19", ydelser: [algebehandling]}
   - {fra: "11-20", til: "12-31", ydelser: [algebehandling, tagrender]}              # tagrender efter løvfald

@@ -329,7 +329,17 @@ def _oversigt(yid: str, y: dict, timer: list[dict], alle: list[dict], kilder: li
                 ov["hovedaarsag"] = Counter(a for t in gyldige for a in t["aarsager"]).most_common(1)[0][0] \
                     if any(t["aarsager"] for t in gyldige) else "regn"
     else:
-        ov["status"] = GROEN if groenne >= 7 else (GUL if groenne + gule >= 5 else ROED)
+        # Kun timer med data tæller – en dag må ikke blive rød, fordi prognosen ikke rækker så langt
+        n = len(gyldige)
+        if n < 4:
+            ov["status"] = None
+        elif groenne >= 0.6 * n:
+            ov["status"] = GROEN
+        elif groenne + gule >= 0.45 * n:
+            ov["status"] = GUL
+        else:
+            ov["status"] = ROED
+    ov["delvis"] = len(gyldige) < len(timer)
     return ov
 
 
@@ -408,6 +418,59 @@ def _score(yid: str, ov: dict) -> float:
     return round(score, 1)
 
 
+def _maledage(cfg, alle_dage, lang, kilder, fra, til, nf) -> list[dict]:
+    """Er der maledag i regionen de næste 7 dage? Bruges til bemærkningen om malervejr."""
+    ym = cfg["ydelser"].get("maling")
+    if not ym:
+        return []
+    ud = []
+    for j, dj in enumerate(lang):
+        aj = alle_dage[j]
+        fj = nattefrost(aj, cfg)
+        tj = []
+        for t in aj:
+            if not fra <= t["time"] <= til:
+                continue
+            if not t["n"]:
+                tj.append(dict(t, status=None, aarsager=[], regnrisiko=0))
+                continue
+            st, aa = status_time("maling", ym, t, fj, nf, [e for e in aj if e["time"] > t["time"]])
+            tj.append(dict(t, status=st, aarsager=aa, regnrisiko=0))
+        o = _oversigt("maling", ym, tj, aj, kilder)
+        ud.append({"dato": dj.isoformat(), "maledag": bool(o.get("maledag")), "tmax": o.get("tmax"),
+                   "kilder_n": o.get("kilder_n", 0)})
+    return ud
+
+
+def malervejr(res: dict, fd: int) -> str | None:
+    """Bemærkning, når der er mindst 2 maledage i træk inden for prognosen."""
+    if not res["regioner"] or not res["regioner"][0].get("maledage"):
+        return None
+    antal = len(res["regioner"][0]["maledage"])
+    pr_dag = [[r for r in res["regioner"] if r["maledage"][j]["maledag"]] for j in range(antal)]
+    j = fd
+    while j < antal:
+        if not pr_dag[j]:
+            j += 1
+            continue
+        start = j
+        while j < antal and pr_dag[j]:
+            j += 1
+        if j - start >= 2:
+            dage = range(start, j)
+            taeller = Counter(r["id"] for k in dage for r in pr_dag[k])
+            navne = {r["id"]: r["navn"] for k in dage for r in pr_dag[k]}
+            bedst = [navne[i] for i, n in taeller.most_common() if n >= 2] or [navne[i] for i, _ in taeller.most_common()]
+            tmax = max(r["maledage"][k]["tmax"] for k in dage for r in pr_dag[k])
+            idag = date.fromisoformat(res["dage"][0]["dato"])
+            fra_d, til_d = idag + timedelta(days=start), idag + timedelta(days=j - 1)
+            periode = f"{dagnavn(fra_d, start).lower()}–{dagnavn(til_d, j - 1).lower()}"
+            usikker = " Prognosen er usikker så langt frem." if j - 1 >= 3 else ""
+            return (f"Malervejr på vej: {periode} ser ud til at give gode maledage i {liste(bedst[:4])} "
+                    f"(tørt og op til {grader(tmax)}). Overvej at lægge maleopgaver der.{usikker}")
+    return None
+
+
 def _fliserens(ov: dict, imp: list, di: int, ic: dict, lang: list[date]) -> None:
     """Rens kan laves i regnvejr, men der skal komme en tør dag til imprægnering 1-3 dage efter."""
     rens_ok = ov["status"] != ROED
@@ -451,6 +514,7 @@ def analyser(cfg: dict, data: dict, fejl: dict, nu: datetime, forrige: dict | No
                 "punkter": [p["navn"] for p in reg["punkter"]], "dage": []}
         alle_dage = [[_vejr_time(data, kilder, pids, d, h, nu) for h in range(24)] for d in lang]
         imp = [impregneringsdag(alle_dage, j, ic, fra) if ic else None for j in range(len(lang))]
+        r_ud["maledage"] = _maledage(cfg, alle_dage, lang, kilder, fra, til, nf)
         for di, d in enumerate(datoer):
             alle = alle_dage[di]
             arbejde = [t for t in alle if fra <= t["time"] <= til]
@@ -551,9 +615,11 @@ def anbefalinger(res: dict, cfg: dict, forrige: dict | None, fd: int | None = No
         rs = sorted(regs(yid), key=lambda x: ov(x[1], yid)["score"], reverse=True)
         if not rs:
             continue
-        prio = 100 - i * 2
+        prio = 100 if i == 0 else 70 - i
         top_r, top_d = rs[0]
         o = ov(top_d, yid)
+        if yid == "maling" and i > 0:
+            continue  # maling nævnes kun som bemærkning om malervejr (se længere nede)
         if yid == "maling":
             maledage = [r for r, d in rs if ov(d, yid).get("maledag")]
             if maledage:
@@ -610,6 +676,11 @@ def anbefalinger(res: dict, cfg: dict, forrige: dict | None, fd: int | None = No
                     f"Bedste mulighed: {top_r['navn']} – {detaljer}{_rute(o, base)}")
 
     p_regs = regs(primaer)
+
+    # Bemærkning om malervejr de kommende dage (2+ maledage i træk)
+    mv = malervejr(res, fd)
+    if mv:
+        tilfoej(84, "god", mv)
 
     # 2) Nattefrost – tagene skal tø, før vi går i gang
     for niveau, prio in (("haard", 95), ("let", 87)):
