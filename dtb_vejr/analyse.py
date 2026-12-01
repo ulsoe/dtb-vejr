@@ -563,6 +563,7 @@ def analyser(cfg: dict, data: dict, fejl: dict, nu: datetime, forrige: dict | No
                     ov["frost"] = frost
                     ov["koersel"] = koersel(yid, y, ov, timer, d, cfg, koretider, pids, nu)
                 ov["score"] = _score(yid, ov)
+                ov["vejrscore"] = _score(yid, dict(ov, koersel=None))  # kun vejret, uden køretid
                 ydelser[yid] = {"timer": timer, "oversigt": ov, "i_saeson": yid in aktive}
             primaer = ydelser[aktive[0]]
             r_ud["dage"].append({
