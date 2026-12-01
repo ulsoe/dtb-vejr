@@ -68,7 +68,7 @@ def test_godt_vejr_alle_groenne(cfg):
             assert o["status"] == "groen" and o["groenne"] == 11
     tekster = [a["tekst"] for a in res["anbefalinger"]]
     assert tekster[0].startswith("Algebehandling: bedst i")
-    assert any(t.startswith("Rensning af tagrender: også muligt i") for t in tekster)
+    assert "Rensning af tagrender: kan køres overalt i dag." in tekster
     # Ydelser uden for sæson beregnes også, men kommer ikke med i planen
     assert not res["regioner"][0]["dage"][0]["y"]["maling"]["i_saeson"]
     assert not any(t.startswith(("Maledag", "Ingen maledag", "Fliserensning")) for t in tekster)
@@ -124,7 +124,11 @@ def test_haard_nattefrost_roed_til_toet(cfg):
     frost = fyn["dage"][0]["frost"]
     assert frost["niveau"] == "haard" and frost["toe_kl"] == 11
     assert any("Hård nattefrost i Fyn" in a["tekst"] and "kl. 11" in a["tekst"] for a in res["anbefalinger"])
-    assert statusser(res, "fyn", "tagrender")[0] == "roed"  # tagrender følger samme regel
+    # Tagrender: tøet efter 3 timer i træk over frysepunktet (kl. 06, 07, 08)
+    t_tr = {x["time"]: x["status"] for x in region(res, "fyn", ydelse="tagrender")["timer"]}
+    assert t_tr[6] == t_tr[7] == "roed" and t_tr[8] == "groen"
+    assert any("Rensning af tagrender: kan køres overalt i dag, men først fra ca. kl. 08 i Fyn" in a["tekst"]
+               for a in res["anbefalinger"])
 
 
 def test_let_nattefrost_gul_til_toet(cfg):
@@ -136,7 +140,8 @@ def test_let_nattefrost_gul_til_toet(cfg):
 
 # ---------------------------------------------------------------- tagrender
 @pytest.mark.parametrize("aendring,forventet", [
-    ({"regn": 0.6}, "groen"), ({"regn": 1.5}, "gul"), ({"regn": 4.0}, "roed"), ({"temp": -0.5}, "roed"),
+    ({"regn": 4.0}, "groen"), ({"temp": 1.0, "regn": 2.0}, "groen"),   # regn og kulde stopper ikke tagrender
+    ({"stoed": 18.0}, "gul"), ({"stoed": 23.0}, "roed"), ({"temp": -0.5}, "roed"),
 ])
 def test_tagrender_graenser(cfg, aendring, forventet):
     data = lav_data(cfg, vejr=lambda k, r, h, d: aendring if r == "fyn" else None)

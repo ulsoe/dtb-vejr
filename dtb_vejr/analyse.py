@@ -160,7 +160,8 @@ def nattefrost(alle: list[dict], cfg: dict) -> dict:
 
 
 # ---------------------------------------------------------------- status pr. ydelse
-def status_time(yid: str, y: dict, t: dict, frost: dict, nf: dict, efter: list[dict]) -> tuple[str, list[str]]:
+def status_time(yid: str, y: dict, t: dict, frost: dict, nf: dict, efter: list[dict],
+                foer: list[dict] | None = None) -> tuple[str, list[str]]:
     roed, gul = [], []
     stoed = t.get("stoed")
     if stoed is not None:
@@ -187,6 +188,24 @@ def status_time(yid: str, y: dict, t: dict, frost: dict, nf: dict, efter: list[d
             roed.append("fugt")
         elif (fugt is not None and fugt >= y["fugt_gul"]) or (afst is not None and afst < y["dugpunkt_margin"]):
             gul.append("fugt")
+    elif yid == "tagrender":
+        # Tagrender kan næsten altid køres – også i regn og kulde – bare det ikke er frosset til.
+        # Efter nattefrost skal der have været ca. 3 timer i træk over frysepunktet.
+        if temp is not None and temp < 0:
+            roed.append("frost")
+        elif frost["niveau"] and temp is not None:
+            i_traek = 0
+            for f in reversed((foer or []) + [t]):
+                if f.get("n") and f.get("temp") is not None and f["temp"] > 0:
+                    i_traek += 1
+                else:
+                    break
+            if i_traek < y.get("timer_over_frysepunkt", 3):
+                roed.append("nattefrost")
+        if t["regn"] >= y["regn_roed"]:
+            roed.append("regn")
+        elif t["regn"] >= y["regn_gul"]:
+            gul.append("regn")
     else:
         if temp is not None:
             if temp < 0:
@@ -531,7 +550,8 @@ def analyser(cfg: dict, data: dict, fejl: dict, nu: datetime, forrige: dict | No
                         timer.append(dict(t, status=None, aarsager=[], regnrisiko=0))
                         continue
                     efter = [e for e in alle if e["time"] > t["time"]]
-                    st, aarsager = status_time(yid, y, t, frost, nf, efter)
+                    foer = [e for e in alle if e["time"] < t["time"]]
+                    st, aarsager = status_time(yid, y, t, frost, nf, efter, foer)
                     timer.append(dict(t, status=st, aarsager=aarsager,
                                       regnrisiko=round(100 * risiko(t, y.get("regn_chance", 0.3)))))
                 ov = _oversigt(yid, y, timer, alle, kilder)
@@ -654,6 +674,24 @@ def anbefalinger(res: dict, cfg: dict, forrige: dict | None, fd: int | None = No
         frost = frost_tekst(o.get("frost") or {})
         detaljer = f"{o['forloeb'].lower()}" + (f", {frost[0].lower() + frost[1:]}" if frost else "") + \
             f", {_temp_tekst(o)}, vindstød op til {o['stoed_max']:.0f} m/s, {mm(o['regn_sum'])} i arbejdstiden."
+        if yid == "tagrender" and i > 0:
+            # Tagrender kan næsten altid køres – nævn kun, hvor/hvornår det først er tøet
+            senere, aldrig = [], []
+            for r, d in rs:
+                ts = [t for t in d["y"][yid]["timer"] if t["n"] and not t["forbi"]]
+                if not ts or all(t["status"] != ROED for t in ts):
+                    continue
+                fri = next((t["time"] for t in ts if t["status"] != ROED), None)
+                (senere.append((r["navn"], fri)) if fri is not None else aldrig.append(r["navn"]))
+            tekst = f"{navn}: kan køres overalt {dagtekst}"
+            if senere:
+                tekst += ", men først " + liste([f"fra ca. kl. {kl(h)} i {n}" for n, h in senere[:4]]) + " (skal være tøet)"
+            if aldrig:
+                tekst += f"; ikke i {liste(aldrig)} (frost eller hård blæst hele dagen)"
+            if len(aldrig) == len(rs):
+                tekst = f"{navn}: frosset til eller for blæsende overalt {dagtekst}"
+            tilfoej(prio, "info", tekst + ".")
+            continue
         if mulige and i > 0:
             # Ydelse nr. 2: kort – hvor kan det også lade sig gøre?
             def vindue(od):

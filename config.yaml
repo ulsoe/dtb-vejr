@@ -77,11 +77,13 @@ ydelser:
   tagrender:
     navn: Rensning af tagrender
     saeson: 20. nov.–februar
-    vind_gul: 12.0
-    vind_roed: 16.0
-    regn_gul: 1.0             # mm/t – regn generer kun, når det er kraftigt
-    regn_roed: 3.0
-    regn_chance: 1.0
+    # Kan næsten altid køres, også i regn og kulde – bare det ikke er frosset til.
+    vind_gul: 16.0
+    vind_roed: 21.0           # kun rigtig hård blæst stopper
+    regn_gul: 10.0            # mm/t – regn stopper ikke tagrender (kun skybrud giver gul)
+    regn_roed: 50.0
+    regn_chance: 10.0
+    timer_over_frysepunkt: 3  # efter nattefrost: ca. 3 timer i træk over 0 °C, så er det tøet
 
 # Holdene kører fra basen. Køretider står i assets/koretider.json (tools/koretider.py).
 base:
