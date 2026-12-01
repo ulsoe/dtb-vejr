@@ -35,7 +35,14 @@ header .ur{font-size:3.2vh;font-weight:700;font-variant-numeric:tabular-nums;mar
 .panel{background:#fff;border-radius:1.2vh;padding:1.3vh 1.2vw;min-height:0;display:flex;flex-direction:column}
 .panel h2{margin:0 0 .8vh;font-size:2.6vh;display:flex;align-items:baseline;gap:.8vw}
 .panel h2 small{font-size:1.8vh;font-weight:400;color:var(--svag)}
-.panel h2 .tag{font-size:1.5vh;font-weight:700;color:#fff;background:var(--navy);border-radius:99px;padding:.2vh .8vw}
+.panel h2 .tag{font-size:1.5vh;font-weight:700;color:#14202b;background:#fff;border-radius:99px;padding:.2vh .8vw}
+.panel.dag0{border:.45vh solid #14324a}
+.panel.dag1{border:.45vh solid #3f78b5}
+.panel.dag0,.panel.dag1{padding-top:0;overflow:hidden}
+.panel.dag0 h2,.panel.dag1 h2{margin:0 -1.2vw 1vh;padding:.9vh 1.2vw;color:#fff}
+.panel.dag0 h2{background:#14324a}
+.panel.dag1 h2{background:#3f78b5}
+.panel.dag0 h2 small,.panel.dag1 h2 small{color:#e3eaf2}
 
 /* Visning 1: kort */
 #v1{grid-template-columns:1fr 1fr}
@@ -58,15 +65,18 @@ svg.dk .tal{font-size:8.6px;font-weight:600}
 .prik{display:inline-block;width:1.4vh;height:1.4vh;border-radius:.3vh;vertical-align:-.15vh;margin-right:.35vw}
 
 /* Visning 2: time for time */
-#v2{grid-template-rows:1fr 1fr}
-table.timer{width:100%;height:100%;border-collapse:separate;border-spacing:.25vw .45vh;table-layout:fixed}
-table.timer th{font-size:1.7vh;color:var(--svag);font-weight:600}
-table.timer th.reg{text-align:left;color:#14202b;font-size:1.9vh;width:13vw;white-space:nowrap}
-table.timer td{text-align:center;border-radius:.6vh;color:#fff;font-weight:700;font-size:2.1vh;line-height:1.05}
+#v2{grid-template-rows:1fr 1fr;gap:2vh}
+#v2 .panel{justify-content:center}
+table.timer{width:auto;margin:0 auto;border-collapse:separate;border-spacing:.55vw .55vh;table-layout:fixed}
+table.timer th{font-size:1.6vh;color:var(--svag);font-weight:600}
+table.timer th.reg{text-align:left;color:#14202b;font-size:1.8vh;width:12vw;white-space:nowrap;padding-right:.6vw;border-right:.2vh solid var(--linje)}
+table.timer tbody tr:nth-child(odd) th.reg{background:#f4f6f9}
+table.timer td{text-align:center;border-radius:.5vh;color:#fff;font-weight:700;font-size:1.7vh;line-height:1.05;height:3.7vh;width:5.4vw;padding:0}
+table.timer thead th{width:5.4vw}
 table.timer td.gul{color:#14202b}
 table.timer td.forbi{opacity:.3}
-table.timer td small{display:block;font-size:1.4vh;font-weight:600}
-table.timer td.nu{outline:.35vh solid #14202b;outline-offset:-.35vh}
+table.timer td small{display:block;font-size:1.15vh;font-weight:600}
+table.timer td.nu{outline:.3vh solid #14202b;outline-offset:.15vh}
 </style>
 </head>
 <body data-genereret="{{ res.genereret }}">
@@ -83,8 +93,8 @@ table.timer td.nu{outline:.35vh solid #14202b;outline-offset:-.35vh}
 {# ------------------------------------------------ Visning 1: kort i dag | i morgen #}
 <main class="visning" id="v1">
 {% for d in dage %}{% set di = loop.index0 %}
-  <section class="panel">
-    <h2>{{ d.label }} <small>{{ d.tekst }}</small>{% if di == 0 %}<span class="tag">resten af dagen</span>{% endif %}</h2>
+  <section class="panel dag{{ di }}">
+    <h2>{{ d.label|upper }} <small>{{ d.tekst }}</small>{% if di == 0 %}<span class="tag">resten af dagen</span>{% endif %}</h2>
     <div class="dagkort">
       <svg class="dk" viewBox="-4 4 290 326" preserveAspectRatio="xMidYMid meet">
       {% for r in res.regioner %}{% set o = r.dage[di].y[yid].oversigt %}
@@ -122,8 +132,8 @@ table.timer td.nu{outline:.35vh solid #14202b;outline-offset:-.35vh}
 {# ------------------------------------------------ Visning 2: time for time, i dag over i morgen #}
 <main class="visning" id="v2">
 {% for d in dage %}{% set di = loop.index0 %}
-  <section class="panel">
-    <h2>{{ d.label }} <small>{{ d.tekst }} · temperatur i feltet · ☂ mm regn · ≋ vindstød 12+ m/s · ❄ frost</small></h2>
+  <section class="panel dag{{ di }}">
+    <h2>{{ d.label|upper }} <small>{{ d.tekst }} · temperatur i feltet · ☂ mm regn · ≋ vindstød 12+ m/s · ❄ frost</small></h2>
     <table class="timer">
       <thead><tr><th class="reg"></th>{% for h in range(cfg.arbejdsdag.fra, cfg.arbejdsdag.til + 1) %}<th>{{ '%02d'|format(h) }}</th>{% endfor %}</tr></thead>
       <tbody>
