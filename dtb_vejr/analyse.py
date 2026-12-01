@@ -530,7 +530,9 @@ def analyser(cfg: dict, data: dict, fejl: dict, nu: datetime, forrige: dict | No
     for reg in cfg["regioner"]:
         pids = [f"{reg['id']}/{i}" for i in range(len(reg["punkter"]))]
         r_ud = {"id": reg["id"], "navn": reg["navn"], "kort": reg.get("kort", reg["navn"]),
-                "punkter": [p["navn"] for p in reg["punkter"]], "dage": []}
+                "punkter": [p["navn"] for p in reg["punkter"]], "dage": [],
+                "prioritet": reg.get("prioritet", "normal")}
+        fradrag = cfg.get("lav_prioritet_fradrag", 8) if reg.get("prioritet") == "lav" else 0
         alle_dage = [[_vejr_time(data, kilder, pids, d, h, nu) for h in range(24)] for d in lang]
         imp = [impregneringsdag(alle_dage, j, ic, fra) if ic else None for j in range(len(lang))]
         r_ud["maledage"] = _maledage(cfg, alle_dage, lang, kilder, fra, til, nf)
@@ -564,6 +566,9 @@ def analyser(cfg: dict, data: dict, fejl: dict, nu: datetime, forrige: dict | No
                     ov["koersel"] = koersel(yid, y, ov, timer, d, cfg, koretider, pids, nu)
                 ov["score"] = _score(yid, ov)
                 ov["vejrscore"] = _score(yid, dict(ov, koersel=None))  # kun vejret, uden køretid
+                if fradrag and ov.get("status"):  # få kunder her – anbefales kun, hvis det er markant bedre
+                    ov["score"] -= fradrag
+                    ov["vejrscore"] -= fradrag
                 ydelser[yid] = {"timer": timer, "oversigt": ov, "i_saeson": yid in aktive}
             primaer = ydelser[aktive[0]]
             r_ud["dage"].append({
@@ -734,7 +739,8 @@ def anbefalinger(res: dict, cfg: dict, forrige: dict | None, fd: int | None = No
                     f"start først, når tagene er tøet; {hvornaar}.")
 
     # 3) Mindst regn i løbet af arbejdsdagen
-    toerst = sorted(p_regs, key=lambda x: (ov(x[1], primaer)["regn_sum"], -ov(x[1], primaer)["score"]))
+    kerne = [x for x in p_regs if x[0].get("prioritet") != "lav"] or p_regs
+    toerst = sorted(kerne, key=lambda x: (ov(x[1], primaer)["regn_sum"], -ov(x[1], primaer)["score"]))
     if all(ov(d, primaer)["regn_sum"] < 0.2 for _, d in p_regs):
         tilfoej(92, "god", f"Tørvejr i hele landet {dagtekst} i arbejdstiden.")
     else:

@@ -436,3 +436,15 @@ def test_dag_med_delvis_prognose_bliver_ikke_roed(cfg):
     res = analyse.analyser(cfg, data, {}, NU_NOV)
     o = region(res, "fyn", dag=2)["oversigt"]
     assert o["status"] == "groen" and o["delvis"]
+
+
+def test_hovedstaden_anbefales_sjaeldent(cfg):
+    # Lige godt vejr overalt (og lidt bedre i Hovedstaden): Hovedstaden skal ikke anbefales
+    data = lav_data(cfg, nu=NU_NOV, vejr=lambda k, r, h, d: {"stoed": 5.0} if r == "hovedstaden" else None)
+    res = analyse.analyser(cfg, data, {}, NU_NOV)
+    tekster = " ".join(a["tekst"] for a in res["anbefalinger"])
+    assert "Hovedstaden" not in tekster
+    # ...men er alt andet rødt, er Hovedstaden stadig den bedste mulighed
+    data = lav_data(cfg, nu=NU_NOV, vejr=lambda k, r, h, d: None if r == "hovedstaden" else {"regn": 2.0})
+    res = analyse.analyser(cfg, data, {}, NU_NOV)
+    assert res["anbefalinger"][0]["tekst"].startswith("Algebehandling: bedst i Hovedstaden")

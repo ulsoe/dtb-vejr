@@ -139,7 +139,7 @@ table.timer td.nu{outline:.3vh solid #14202b;outline-offset:.15vh}
     {% set raekke = res.regioner|selectattr('dage.' ~ di ~ '.y.' ~ yid ~ '.oversigt.status')|sort(attribute='dage.' ~ di ~ '.y.' ~ yid ~ '.oversigt.vejrscore', reverse=true)|list %}
     {% set bedste = [] %}
     {% if raekke %}{% set top = raekke[0].dage[di].y[yid].oversigt.vejrscore %}
-    {% for r in raekke[:4] %}{% set o = r.dage[di].y[yid].oversigt %}{% if o.status != 'roed' and o.vejrscore >= top - 1.5 %}{% set _ = bedste.append(r.id) %}{% endif %}{% endfor %}{% endif %}
+    {% for r in raekke[:4] %}{% set o = r.dage[di].y[yid].oversigt %}{% if o.status != 'roed' and o.vejrscore >= top - 1.5 and r.prioritet != 'lav' %}{% set _ = bedste.append(r.id) %}{% endif %}{% endfor %}{% endif %}
     <table class="timer">
       <thead><tr><th class="reg"></th>{% for h in range(cfg.arbejdsdag.fra, cfg.arbejdsdag.til + 1) %}<th>{{ '%02d'|format(h) }}</th>{% endfor %}</tr></thead>
       <tbody>

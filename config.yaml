@@ -108,6 +108,10 @@ middagsmail_fra: "12:00"
 # Siden ligger her (bruges i mail og til at hente sidste kørsel).
 side_url: ""
 
+# Landsdele med "prioritet: lav" (få kunder) får et fradrag i vurderingen, kommer ikke med i
+# "Mindst regn" og får ingen stjerne på skærmen. Kortet viser stadig vejret der.
+lav_prioritet_fradrag: 8
+
 # Landsdele og målepunkter. Regionen vurderes ud fra det værste punkt time for time.
 regioner:
   - id: nordjylland
@@ -149,6 +153,7 @@ regioner:
       - {navn: Roskilde, lat: 55.642, lon: 12.080}
   - id: hovedstaden
     navn: Hovedstaden
+    prioritet: lav      # få kunder – anbefales kun, hvis det er markant bedre end Jylland og Fyn
     punkter:
       - {navn: København, lat: 55.676, lon: 12.568}
       - {navn: Hillerød, lat: 55.927, lon: 12.300}
