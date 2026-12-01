@@ -328,7 +328,7 @@ def test_side_og_mails_bygges(cfg, tmp_path):
     assert faner == sorted(faner)  # fast rækkefølge
     assert "Uden for sæson" in html
     skaerm = (tmp_path / "skaerm" / "index.html").read_text(encoding="utf-8")
-    assert 'id="v1"' in skaerm and 'id="v2"' in skaerm and "Time for time" in skaerm and "I morgen" in skaerm
+    assert 'id="v1"' in skaerm and 'id="v2"' in skaerm and "Time for time" in skaerm and "I MORGEN" in skaerm
     imorgen = byg.mail_udgave(res, cfg, 1)
     mail = byg.miljoe().get_template("mail.html.j2").render(**imorgen["_ctx"])
     assert "Plan for i morgen" in mail and "Algebehandling – ruter" in mail and "Rensning af tagrender" in mail
