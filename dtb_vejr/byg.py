@@ -72,7 +72,7 @@ def naeste_opdatering(cfg, nu) -> str:
     """Kørslerne starter på hel time og er klar ca. 5 min senere."""
     n = nu.astimezone(analyse.TZ)
     m = n.hour * 60 + n.minute
-    senere = [h for h in sorted(cfg["opdateringer"]) if h * 60 + 5 > m]
+    senere = [h for h in sorted(cfg["opdateringer"]) if h * 60 > m]  # ikke den kørsel, der er i gang
     if senere:
         return f"ca. kl. {senere[0]:02d}:05"
     return f"i morgen ca. kl. {min(cfg['opdateringer']):02d}:05"

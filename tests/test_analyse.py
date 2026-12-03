@@ -308,7 +308,8 @@ def test_naeste_opdatering(cfg):
     dk = analyse.TZ
     assert byg.naeste_opdatering(cfg, datetime(2026, 12, 1, 2, 0, tzinfo=dk)) == "ca. kl. 05:05"
     assert byg.naeste_opdatering(cfg, datetime(2026, 12, 1, 5, 10, tzinfo=dk)) == "ca. kl. 08:05"
-    assert byg.naeste_opdatering(cfg, datetime(2026, 12, 1, 11, 2, tzinfo=dk)) == "ca. kl. 11:05"
+    assert byg.naeste_opdatering(cfg, datetime(2026, 12, 1, 11, 2, tzinfo=dk)) == "ca. kl. 12:05"
+    assert byg.naeste_opdatering(cfg, datetime(2026, 12, 1, 10, 58, tzinfo=dk)) == "ca. kl. 11:05"
     assert byg.naeste_opdatering(cfg, datetime(2026, 12, 1, 14, 30, tzinfo=dk)) == "i morgen ca. kl. 05:05"
 
 

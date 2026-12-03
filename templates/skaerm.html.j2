@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
+<meta http-equiv="Cache-Control" content="no-cache">
 <title>DTB Vejr – skærm</title>
 {#
   Skærmvisning til kontoret (bred skærm). Skifter automatisk mellem:
@@ -189,10 +190,26 @@ table.timer td.nu{outline:.3vh solid #14202b;outline-offset:.15vh}
     document.querySelectorAll('td[data-dag="0"][data-time="'+n.getHours()+'"]').forEach(function(e){e.classList.add('nu')});
   }
   ur();setInterval(ur,15000);
-  // Advarsel hvis data er mere end 7 timer gamle; hent ny version hvert 10. minut
-  var g=Date.parse(document.body.dataset.genereret);
+  // Advarsel hvis data er mere end 7 timer gamle
+  var mig=document.body.dataset.genereret, g=Date.parse(mig);
   if(g&&Date.now()-g>7*3600*1000)document.getElementById('gammel').style.display='inline-block';
-  setTimeout(function(){location.reload()},10*60*1000);
+  // Hent ny version: spørg serveren (uden cache), om der er nyere data, og skift først side,
+  // når svaret er kommet. Fejler nettet (opstart, dvale), bliver siden stående og prøver igen.
+  var travl=false;
+  function tjek(){
+    if(travl||!window.fetch)return;travl=true;
+    fetch(location.pathname+'?_='+Date.now(),{cache:'no-store'}).then(function(r){
+      if(!r.ok)throw r.status;return r.text();
+    }).then(function(t){
+      var m=t.match(/data-genereret="([^"]+)"/);
+      if(m&&m[1]!==mig){var q=new URLSearchParams(location.search);q.set('_',Date.now());location.replace(location.pathname+'?'+q);}
+    }).catch(function(){}).then(function(){travl=false});
+  }
+  setTimeout(tjek,5000);
+  setInterval(tjek,5*60*1000);
+  window.addEventListener('online',tjek);
+  window.addEventListener('pageshow',tjek);
+  document.addEventListener('visibilitychange',function(){if(!document.hidden)tjek()});
 })();
 </script>
 </body>
