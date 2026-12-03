@@ -7,6 +7,7 @@ Ydelser (config.yaml: ydelser/saesoner):
 """
 from __future__ import annotations
 
+import math
 from collections import Counter
 from datetime import date, datetime, time, timedelta
 from statistics import median
@@ -18,6 +19,7 @@ UGEDAGE = ["mandag", "tirsdag", "onsdag", "torsdag", "fredag", "lørdag", "sønd
 MAANEDER = ["jan.", "feb.", "marts", "april", "maj", "juni", "juli", "aug.", "sep.", "okt.", "nov.", "dec."]
 GROEN, GUL, ROED = "groen", "gul", "roed"
 AARSAG = {"vind": "hård blæst", "regn": "regn", "frost": "frost", "nattefrost": "nattefrost, der ikke er tøet",
+          "tagfrost": "frost/rim på taget",
           "kulde": "for koldt", "fugt": "for fugtigt", "regn_snart": "regn kort efter behandling",
           "ingen_imp": "ingen tør dag til imprægnering"}
 
@@ -89,8 +91,44 @@ def risiko(t: dict, mindst: float) -> float:
     return sum(1 for r in rk if r >= mindst) / len(rk) if rk else 0.0
 
 
+# ---------------------------------------------------------------- sol og tag
+def sol_op_ned(d: date, lat: float, lon: float) -> tuple[float, float]:
+    """Solopgang og solnedgang som decimaltimer i dansk tid (NOAA's forenklede formel)."""
+    g = 2 * math.pi / 365 * (d.timetuple().tm_yday - 1)
+    eqt = 229.18 * (0.000075 + 0.001868 * math.cos(g) - 0.032077 * math.sin(g)
+                    - 0.014615 * math.cos(2 * g) - 0.040849 * math.sin(2 * g))
+    dekl = (0.006918 - 0.399912 * math.cos(g) + 0.070257 * math.sin(g) - 0.006758 * math.cos(2 * g)
+            + 0.000907 * math.sin(2 * g) - 0.002697 * math.cos(3 * g) + 0.00148 * math.sin(3 * g))
+    la = math.radians(lat)
+    x = math.cos(math.radians(90.833)) / (math.cos(la) * math.cos(dekl)) - math.tan(la) * math.tan(dekl)
+    ha = math.degrees(math.acos(max(-1.0, min(1.0, x))))
+    off = datetime.combine(d, time(12), TZ).utcoffset().total_seconds() / 60
+    op = 720 - 4 * (lon + ha) - eqt + off
+    ned = 720 - 4 * (lon - ha) - eqt + off
+    return op / 60, ned / 60
+
+
+def udstraaler(h: int, sol: tuple[float, float]) -> bool:
+    """Køler taget af mod himlen? Når solen er nede, den første time efter solopgang og den sidste før solnedgang."""
+    return h < sol[0] + 1 or h > sol[1] - 1
+
+
+def tagtemp(temp, sky, vind, udstraaling: bool, nf: dict, regn=0.0):
+    """Anslået temperatur på en tagflade (nordside). Om natten er et tag koldere end luften, mest ved
+    klar himmel og svag vind. Om dagen følger nordsiden luften."""
+    if temp is None:
+        return None
+    if not udstraaling or (regn or 0) >= 0.1:  # regn = overskyet, ingen udstråling
+        return temp
+    lo, hi = nf.get("vind_blanding", [2.0, 6.0])
+    v = vind or 0.0
+    vf = 1.0 if v <= lo else 0.3 if v >= hi else 1.0 - 0.7 * (v - lo) / (hi - lo)
+    klar = 1 - (sky if sky is not None else 50) / 100
+    return round(temp - nf.get("udstraaling_klar", 4.0) * klar * vf, 1)
+
+
 # ---------------------------------------------------------------- sammenlægning
-def _region_kilde_time(data, kilde, punkt_ids, t_utc):
+def _region_kilde_time(data, kilde, punkt_ids, t_utc, udstraaling=False, nf=None):
     """En kildes værdi for regionen i én time.
     Status bruger det værste punkt (maks vind/regn/fugt, laveste temperatur til frost);
     nedbørssummer bruger gennemsnittet af punkterne."""
@@ -102,7 +140,11 @@ def _region_kilde_time(data, kilde, punkt_ids, t_utc):
     regn = [(v.get("regn") or 0) for v in vaerdier]
     fugt = [v["fugt"] for v in vaerdier if v.get("fugt") is not None]
     spread = [v["temp"] - v["dug"] for v in vaerdier if v.get("dug") is not None and v.get("temp") is not None]
+    tage = [(tagtemp(v.get("temp"), v.get("sky"), v.get("vind"), udstraaling, nf or {}, v.get("regn")), v.get("dug")) for v in vaerdier]
+    tage = [(tg, dug) for tg, dug in tage if tg is not None]
     return {
+        "tag": min(tg for tg, _ in tage) if tage else None,
+        "rim": any(tg < 0 and dug is not None and dug >= tg for tg, dug in tage),
         "temp": round(sum(temps) / len(temps), 1) if temps else None,
         "tmin": min(temps) if temps else None,
         "vind": max((v.get("vind") or 0) for v in vaerdier),
@@ -121,11 +163,12 @@ def _med(xs, dec=1):
     return round(median(xs), dec) if xs else None
 
 
-def _vejr_time(data, kilder, pids, d: date, h: int, nu: datetime) -> dict:
+def _vejr_time(data, kilder, pids, d: date, h: int, nu: datetime, sol=None, nf=None) -> dict:
     t_utc = datetime.combine(d, time(h), TZ).astimezone(UTC)
+    ud = udstraaler(h, sol) if sol else False
     pk = {}
     for k in kilder:
-        v = _region_kilde_time(data, k, pids, t_utc)
+        v = _region_kilde_time(data, k, pids, t_utc, ud, nf)
         if v:
             pk[k] = v
     t = {"time": h, "n": len(pk), "forbi": d == nu.date() and h < nu.hour, "kilder": pk}
@@ -138,28 +181,72 @@ def _vejr_time(data, kilder, pids, d: date, h: int, nu: datetime) -> dict:
         "regn": round(median(v["regn"] for v in vs), 1), "regn_kilder": [v["regn"] for v in vs],
         "fugt": _med((v["fugt"] for v in vs), 0), "dugafstand": _med(v["dugafstand"] for v in vs),
         "sky": _med((v["sky"] for v in vs), 0),
+        "tag": _med(v["tag"] for v in vs), "rim": sum(1 for v in vs if v["rim"]) * 2 >= len(vs),
     })
     return t
 
 
-def nattefrost(alle: list[dict], cfg: dict) -> dict:
-    """Laveste temperatur kl. 00-08 og hvornår det er tøet igen."""
+def nattefrost(alle: list[dict], cfg: dict, sol: tuple[float, float] | None = None) -> dict:
+    """Frost i nat – i luften (laveste temperatur kl. 00-08) og på taget (anslået tagtemperatur
+    til lidt efter solopgang) – og hvornår taget er tøet igen."""
     nf = cfg["nattefrost"]
+    tom = {"niveau": None, "luft_niveau": None, "nat_min": None, "tag_min": None, "rim": False,
+           "kun_tag": False, "toe_kl": None}
     nat = [t for t in alle if t["n"] and t["time"] < 8 and t.get("tmin") is not None]
     if not nat:
-        return {"niveau": None, "nat_min": None, "toe_kl": None}
+        return tom
     laveste = min(nat, key=lambda t: t["tmin"])
     nat_min = laveste["tmin"]
-    niveau = "haard" if nat_min <= nf["haard"] else ("let" if nat_min < nf["let"] else None)
-    toe_kl = None
-    if niveau:
-        graense = nf["toe_haard"] if niveau == "haard" else nf["toe_let"]
-        toe_kl = next((t["time"] for t in alle if t["n"] and t["time"] > laveste["time"]
-                       and t["temp"] is not None and t["temp"] >= graense), None)
-    return {"niveau": niveau, "nat_min": nat_min, "toe_kl": toe_kl}
+    luft = "haard" if nat_min <= nf["haard"] else ("let" if nat_min < nf["let"] else None)
+    morgen_til = int(sol[0]) + 2 if sol else 8
+    morgen = [t for t in alle if t["n"] and t["time"] <= morgen_til and t.get("tag") is not None]
+    tag_min = min((t["tag"] for t in morgen), default=None)
+    tag = None if tag_min is None else "haard" if tag_min <= nf.get("tag_roed", -2.0) else "let" if tag_min < 0 else None
+    niveau = "haard" if "haard" in (luft, tag) else "let" if "let" in (luft, tag) else None
+    ud = dict(tom, niveau=niveau, luft_niveau=luft, nat_min=nat_min, tag_min=tag_min, kun_tag=bool(niveau and not luft))
+    if not niveau:
+        return ud
+    frosne = [t["time"] for t in morgen if t["tag"] < 0]
+    ud["rim"] = any(t.get("rim") for t in morgen if t["tag"] < 0)
+    sidst = max(frosne + [laveste["time"]] if luft else frosne)
+    graense = nf["toe_haard"] if luft == "haard" else nf["toe_let"]
+    # Tøet: luften har nået grænsen, og taget (nordsiden) har været over 0 °C i 2 timer i træk
+    forrige = None
+    for t in alle:
+        if t["time"] <= sidst or not t["n"] or t.get("temp") is None:
+            forrige = None
+            continue
+        tg = t.get("tag", t["temp"])
+        if t["temp"] >= graense and tg > 0 and forrige is not None and forrige > 0:
+            ud["toe_kl"] = t["time"]
+            break
+        forrige = tg
+    return ud
 
 
 # ---------------------------------------------------------------- status pr. ydelse
+def foer_toe(t: dict, frost: dict) -> bool:
+    return bool(frost.get("niveau")) and (frost.get("toe_kl") is None or t["time"] < frost["toe_kl"])
+
+
+def _frost_paa_tag(t: dict, frost: dict, nf: dict, roed: list, gul: list) -> None:
+    """Frost i luften, hård nattefrost (Jens' regel: rød til luften er toe_haard), frost/rim på taget
+    (rød ved tag_roed eller koldere, ellers gul) og gul, mens taget tør op."""
+    temp, tag = t.get("temp"), t.get("tag")
+    if temp is None:
+        return
+    if temp < 0:
+        roed.append("frost")
+    elif foer_toe(t, frost) and frost.get("luft_niveau") == "haard" and temp < nf["toe_haard"]:
+        roed.append("nattefrost")
+    elif tag is not None and tag <= nf.get("tag_roed", -2.0):
+        roed.append("tagfrost")
+    elif tag is not None and tag < 0:
+        gul.append("tagfrost")
+    elif foer_toe(t, frost):
+        gul.append("nattefrost")
+
+
 def status_time(yid: str, y: dict, t: dict, frost: dict, nf: dict, efter: list[dict],
                 foer: list[dict] | None = None) -> tuple[str, list[str]]:
     roed, gul = [], []
@@ -183,6 +270,7 @@ def status_time(yid: str, y: dict, t: dict, frost: dict, nf: dict, efter: list[d
         elif any(r >= y["regn_chance"] for r in rk):
             # lille risiko: kun ok, hvis de kilder, der venter regn, venter meget lidt
             (gul if max(rk) < y["regn_lille"] else roed).append("regn")
+        _frost_paa_tag(t, frost, nf, roed, gul)
         fugt, afst = t.get("fugt"), t.get("dugafstand")
         if fugt is not None and fugt >= y["fugt_roed"]:
             roed.append("fugt")
@@ -196,7 +284,8 @@ def status_time(yid: str, y: dict, t: dict, frost: dict, nf: dict, efter: list[d
         elif frost["niveau"] and temp is not None:
             i_traek = 0
             for f in reversed((foer or []) + [t]):
-                if f.get("n") and f.get("temp") is not None and f["temp"] > 0:
+                tg = f.get("tag") if f.get("tag") is not None else f.get("temp")
+                if f.get("n") and tg is not None and tg > 0:
                     i_traek += 1
                 else:
                     break
@@ -207,13 +296,7 @@ def status_time(yid: str, y: dict, t: dict, frost: dict, nf: dict, efter: list[d
         elif t["regn"] >= y["regn_gul"]:
             gul.append("regn")
     else:
-        if temp is not None:
-            if temp < 0:
-                roed.append("frost")
-            elif frost["niveau"] == "haard" and temp < nf["toe_haard"] and (frost["toe_kl"] is None or t["time"] < frost["toe_kl"]):
-                roed.append("nattefrost")
-            elif frost["niveau"] == "let" and temp < nf["toe_let"] and (frost["toe_kl"] is None or t["time"] < frost["toe_kl"]):
-                gul.append("nattefrost")
+        _frost_paa_tag(t, frost, nf, roed, gul)
         if t["regn"] >= y["regn_roed"]:
             roed.append("regn")
         elif t["regn"] >= y["regn_gul"] or risiko(t, y["regn_chance"]) >= 0.5:
@@ -295,9 +378,14 @@ def impregneringsdag(dage: list[list[dict]], j: int, ic: dict, fra: int) -> dict
 def frost_tekst(frost: dict) -> str:
     if not frost.get("niveau"):
         return ""
-    art = "Hård nattefrost" if frost["niveau"] == "haard" else "Let nattefrost"
     toe = f", tøet ca. kl. {kl(frost['toe_kl'])}" if frost.get("toe_kl") is not None else ", tør ikke rigtigt op"
-    return f"{art} ({grader(frost['nat_min'])}){toe}"
+    if frost.get("kun_tag"):
+        art = "Rim på tagene" if frost.get("rim") else "Frost på tagene"
+        return f"{art} (tag ca. {grader(frost['tag_min'])} ved {grader(frost['nat_min'])} i luften){toe}"
+    art = "Hård nattefrost" if frost["niveau"] == "haard" else "Let nattefrost"
+    tag = (f", tag ca. {grader(frost['tag_min'])}" if frost.get("tag_min") is not None
+           and frost["tag_min"] < frost["nat_min"] - 0.5 else "")
+    return f"{art} ({grader(frost['nat_min'])}{tag}){toe}"
 
 
 # ---------------------------------------------------------------- oversigt, kørsel, score
@@ -534,13 +622,21 @@ def analyser(cfg: dict, data: dict, fejl: dict, nu: datetime, forrige: dict | No
                 "punkter": [p["navn"] for p in reg["punkter"]], "dage": [],
                 "prioritet": reg.get("prioritet", "normal")}
         fradrag = cfg.get("lav_prioritet_fradrag", 8) if reg.get("prioritet") == "lav" else 0
-        alle_dage = [[_vejr_time(data, kilder, pids, d, h, nu) for h in range(24)] for d in lang]
+        lat = sum(p["lat"] for p in reg["punkter"]) / len(reg["punkter"])
+        lon = sum(p["lon"] for p in reg["punkter"]) / len(reg["punkter"])
+        sole = [sol_op_ned(d, lat, lon) for d in lang]
+        alle_dage = [[_vejr_time(data, kilder, pids, d, h, nu, sole[i], nf) for h in range(24)]
+                     for i, d in enumerate(lang)]
         imp = [impregneringsdag(alle_dage, j, ic, fra) if ic else None for j in range(len(lang))]
         r_ud["maledage"] = _maledage(cfg, alle_dage, lang, kilder, fra, til, nf)
         for di, d in enumerate(datoer):
             alle = alle_dage[di]
             arbejde = [t for t in alle if fra <= t["time"] <= til]
-            frost = nattefrost(alle, cfg)
+            frost = nattefrost(alle, cfg, sole[di])
+            frost["sol_op"] = sole[di][0]
+            for t in alle:  # til visningen: isblå stribe på frosne tage og streg, hvor taget er tøet
+                t["tagfrost"] = bool(t.get("n")) and ((t.get("tag") is not None and t["tag"] < 0) or foer_toe(t, frost))
+                t["toe"] = frost["toe_kl"] is not None and t["time"] == frost["toe_kl"]
             doegn = {k: [t["kilder"][k]["regn_snit"] for t in alle if k in t.get("kilder", {})] for k in kilder}
             doegn_sum = [sum(v) for v in doegn.values() if len(v) >= 20]
             aktive = aktive_ydelser(cfg, d)
@@ -729,14 +825,25 @@ def anbefalinger(res: dict, cfg: dict, forrige: dict | None, fd: int | None = No
 
     # 2) Nattefrost – tagene skal tø, før vi går i gang
     for niveau, prio in (("haard", 95), ("let", 87)):
-        grp = [(r, d["frost"]) for r, d in p_regs if d["frost"]["niveau"] == niveau]
-        if grp:
-            laveste = min(f["nat_min"] for _, f in grp)
+        alle_grp = [(r, d["frost"]) for r, d in p_regs if d["frost"]["niveau"] == niveau]
+        # Frost i luften og frost/rim kun på tagene (plusgrader i luften, klar himmel) nævnes hver for sig
+        for kun_tag in (False, True):
+            grp = [(r, f) for r, f in alle_grp if bool(f.get("kun_tag")) == kun_tag]
+            if not grp:
+                continue
             toe = [f["toe_kl"] for _, f in grp]
             hvornaar = (f"det er tøet ca. kl. {kl(max(toe))}" if all(h is not None for h in toe)
                         else "det tør måske ikke op i løbet af dagen")
-            art = "Hård nattefrost" if niveau == "haard" else "Let nattefrost"
-            tilfoej(prio, "advarsel", f"{art} i {liste([r['navn'] for r, _ in grp])} (ned til {grader(laveste)}) – "
+            tag_min = min((f["tag_min"] for _, f in grp if f.get("tag_min") is not None), default=None)
+            if kun_tag:
+                art = "Rim på tagene" if any(f.get("rim") for _, f in grp) else "Frost på tagene"
+                hvor = (f"tag ca. {grader(tag_min)}, selvom luften er {grader(min(f['nat_min'] for _, f in grp))} "
+                        f"– klar himmel og svag vind")
+            else:
+                art = "Hård nattefrost" if niveau == "haard" else "Let nattefrost"
+                hvor = f"ned til {grader(min(f['nat_min'] for _, f in grp))}" + (
+                    f", tag ca. {grader(tag_min)}" if tag_min is not None else "")
+            tilfoej(prio, "advarsel", f"{art} i {liste([r['navn'] for r, _ in grp])} ({hvor}) – "
                     f"start først, når tagene er tøet; {hvornaar}.")
 
     # 3) Mindst regn i løbet af arbejdsdagen

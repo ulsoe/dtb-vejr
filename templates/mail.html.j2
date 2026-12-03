@@ -27,7 +27,7 @@
         <td style="padding:9px 10px">
           <div style="font-weight:700;font-size:15px">{{ r.navn }}</div>
           <div style="font-weight:600">{% if primaer == 'maling' %}{{ 'Maledag – ' if o.maledag else 'Ingen maledag – ' }}{% endif %}{{ o.forloeb }}</div>
-          {% if f.niveau %}<div style="color:#1f5f9e;font-weight:600;font-size:13px">❄ {{ 'Hård' if f.niveau == 'haard' else 'Let' }} nattefrost ({{ f.nat_min|dk }} °C){% if f.toe_kl is not none %} – tøet ca. kl. {{ '%02d'|format(f.toe_kl) }}{% else %} – tør ikke rigtigt op{% endif %}</div>{% endif %}
+          {% if f.niveau %}<div style="color:#1f5f9e;font-weight:600;font-size:13px">❄ {{ frost_tekst(f) }}</div>{% endif %}
           <div style="color:#5b6773;font-size:13px">{{ o.tmin|dk }} til {{ o.tmax|dk }} °C · vind {{ o.vind_max|dk }} ({{ o.stoed_max|dk }}) m/s{% if o.regn_doegn is not none %} · døgn {{ o.regn_doegn|dk(1) }} mm{% endif %}{% if o.regnchance is not none %} · regnchance {{ o.regnchance }} %{% endif %}</div>
           {% if k and res.base %}<div style="color:#14324a;font-weight:600;margin-top:2px">{% if k.ingen %}Ingen brugbare timer efter {{ k.korer }} kørsel{% else %}Kør {{ k.afgang }} → fremme {{ k.ankomst }} · {{ {'groen':'godt','toert':'tørt','gul':'byger'}[k.type] }} til {{ k.til }} <span style="font-weight:400;color:#5b6773">({{ k.korer }})</span>{% endif %}</div>{% endif %}
         </td>
@@ -37,7 +37,7 @@
     {% endfor %}
   </td></tr>
   <tr><td style="padding:4px 20px">
-    <div style="font-size:12px;color:#5b6773;padding:8px 0">Grøn = godt, gul = pas på, rød = stop. Efter hård nattefrost skal tagene tø, før vi går i gang. Arbejdstid kl. {{ '%02d'|format(cfg.arbejdsdag.fra) }}–{{ '%02d'|format(cfg.arbejdsdag.til + 1) }}{% if res.base %}, tidligste afgang kl. {{ cfg.tidligste_afgang }}{% endif %}.</div>
+    <div style="font-size:12px;color:#5b6773;padding:8px 0">Grøn = godt, gul = pas på, rød = stop. Efter nattefrost eller rim på tagene skal tagene tø, før vi går i gang (tagets temperatur er beregnet ud fra luft, skydække og vind). Arbejdstid kl. {{ '%02d'|format(cfg.arbejdsdag.fra) }}–{{ '%02d'|format(cfg.arbejdsdag.til + 1) }}{% if res.base %}, tidligste afgang kl. {{ cfg.tidligste_afgang }}{% endif %}.</div>
   </td></tr>
   {% if side_url %}
   <tr><td style="padding:12px 20px 20px" align="center">

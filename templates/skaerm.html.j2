@@ -79,6 +79,9 @@ table.timer thead th{width:5.4vw}
 table.timer td.gul{color:#14202b}
 table.timer td.forbi{opacity:.3}
 table.timer td small{display:block;font-size:1.15vh;font-weight:600}
+table.timer td.tagfrost{box-shadow:inset 0 -.8vh 0 #8fd3ff}
+table.timer td.toe{box-shadow:inset .5vh 0 0 #0b4f8a}
+table.timer th.reg small{font-size:1.3vh;color:#1f5f9e;font-weight:600}
 table.timer td.nu{outline:.3vh solid #14202b;outline-offset:.15vh}
 </style>
 </head>
@@ -126,7 +129,7 @@ table.timer td.nu{outline:.3vh solid #14202b;outline-offset:.15vh}
       <span><i class="prik" style="background:var(--groen)"></i>Godt</span>
       <span><i class="prik" style="background:var(--gul)"></i>Pas på (byger, frisk vind, let nattefrost)</span>
       <span><i class="prik" style="background:var(--roed)"></i>Regn, frost/ikke tøet, hård blæst</span>
-      <span>❄ nattefrost · ☂ mm regn kl. {{ '%02d'|format(cfg.arbejdsdag.fra) }}–{{ '%02d'|format(cfg.arbejdsdag.til + 1) }}</span>
+      <span>❄ nattefrost / rim på tagene · ☂ mm regn kl. {{ '%02d'|format(cfg.arbejdsdag.fra) }}–{{ '%02d'|format(cfg.arbejdsdag.til + 1) }}</span>
     </div>
   </section>
 {% endfor %}
@@ -136,7 +139,7 @@ table.timer td.nu{outline:.3vh solid #14202b;outline-offset:.15vh}
 <main class="visning" id="v2">
 {% for d in dage %}{% set di = loop.index0 %}
   <section class="panel dag{{ di }}">
-    <h2>{{ d.label|upper }} <small>{{ d.tekst }} · ★ bedste forhold · temperatur i feltet · ☂ mm regn · vind (stød) m/s · ≋ vindstød 12+ m/s · ❄ frost</small></h2>
+    <h2>{{ d.label|upper }} <small>{{ d.tekst }} · ★ bedste forhold · temperatur i feltet · ☂ mm regn · vind (stød) m/s · ≋ vindstød 12+ m/s · ❄−2 frost på taget · <span style="display:inline-block;width:2vw;height:.8vh;background:#8fd3ff;vertical-align:middle"></span> frosset tag · <span style="display:inline-block;width:.5vh;height:1.6vh;background:#0b4f8a;vertical-align:middle"></span> tøet</small></h2>
     {% set raekke = res.regioner|selectattr('dage.' ~ di ~ '.y.' ~ yid ~ '.oversigt.status')|sort(attribute='dage.' ~ di ~ '.y.' ~ yid ~ '.oversigt.vejrscore', reverse=true)|list %}
     {% set bedste = [] %}
     {% if raekke %}{% set top = raekke[0].dage[di].y[yid].oversigt.vejrscore %}
@@ -145,10 +148,10 @@ table.timer td.nu{outline:.3vh solid #14202b;outline-offset:.15vh}
       <thead><tr><th class="reg"></th>{% for h in range(cfg.arbejdsdag.fra, cfg.arbejdsdag.til + 1) %}<th>{{ '%02d'|format(h) }}</th>{% endfor %}</tr></thead>
       <tbody>
       {% for r in res.regioner %}
-        <tr><th class="reg{% if r.id in bedste %} bedst{% endif %}">{% if r.dage[di].frost.niveau %}❄ {% endif %}{{ r.kort }}</th>
+        <tr><th class="reg{% if r.id in bedste %} bedst{% endif %}">{% set f = r.dage[di].frost %}{% if f.niveau %}❄ {% endif %}{{ r.kort }}{% if f.niveau %} <small>{% if f.toe_kl is not none %}tø {{ '%02d'|format(f.toe_kl) }}{% else %}frost{% endif %}</small>{% endif %}</th>
         {% for t in r.dage[di].y[yid].timer %}
           {% if t.n %}
-          <td class="{{ t.status }}{% if t.forbi %} forbi{% endif %}" data-dag="{{ di }}" data-time="{{ t.time }}" style="background:{{ FARVER[t.status] }}">{{ t.temp|dk }}°<small>{% if t.regn >= 0.1 %}☂{{ t.regn|dk(1) }}{% elif t.aarsager %}{% for a in t.aarsager %}{{ SYMBOL[a] }}{% endfor %}{% else %}{{ t.vind|dk }} ({{ t.stoed|dk }}){% endif %}</small></td>
+          <td class="{{ t.status }}{% if t.forbi %} forbi{% endif %}{% if t.tagfrost %} tagfrost{% endif %}{% if t.toe %} toe{% endif %}" data-dag="{{ di }}" data-time="{{ t.time }}" style="background:{{ FARVER[t.status] }}">{{ t.temp|dk }}°<small>{% if t.tag is not none and t.tag < 0 %}❄{{ t.tag|dk }}{% elif t.regn >= 0.1 %}☂{{ t.regn|dk(1) }}{% elif t.aarsager %}{% for a in t.aarsager %}{{ SYMBOL[a] }}{% endfor %}{% else %}{{ t.vind|dk }} ({{ t.stoed|dk }}){% endif %}</small></td>
           {% else %}<td style="background:var(--ingen);color:#5b6773">–</td>{% endif %}
         {% endfor %}
         </tr>

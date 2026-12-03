@@ -138,6 +138,60 @@ def test_let_nattefrost_gul_til_toet(cfg):
     assert t[6] == "gul" and t[10] == "groen"
 
 
+# ---------------------------------------------------------------- frost på taget (plusgrader i luften)
+def klar_nat(temp_nat, sky=0, vind=1.0, dag_fra=10, dag_temp=4.0):
+    """Fyn i dag: klar, stille nat med plusgrader; fra dag_fra er det varmere."""
+    def f(k, r, h, d):
+        if r != "fyn" or d != 0:
+            return None
+        if h >= dag_fra:
+            return {"temp": dag_temp, "sky": sky, "vind": vind, "stoed": vind * 1.5}
+        return {"temp": temp_nat, "sky": sky, "vind": vind, "stoed": vind * 1.5}
+    return f
+
+
+def test_solopgang_aulum():
+    op, ned = analyse.sol_op_ned(date(2026, 12, 15), 56.265, 8.787)
+    assert 8.5 < op < 8.9 and 15.5 < ned < 15.9
+
+
+def test_rim_paa_tag_ved_plusgrader(cfg):
+    # +2,5 °C, klar himmel og 1 m/s: taget ca. −1,5 °C → gul, til taget er tøet
+    res = analyse.analyser(cfg, lav_data(cfg, vejr=klar_nat(2.5)), {}, NU)
+    t = {x["time"]: x for x in region(res, "fyn")["timer"]}
+    assert t[6]["status"] == "gul" and "tagfrost" in t[6]["aarsager"] and t[6]["tag"] < 0
+    assert t[10]["status"] == "gul"            # tør op: taget skal have været over 0 °C i 2 timer
+    assert t[11]["status"] == "groen" and t[11]["toe"]
+    frost = next(r for r in res["regioner"] if r["id"] == "fyn")["dage"][0]["frost"]
+    assert frost["niveau"] == "let" and frost["kun_tag"] and frost["rim"] and frost["toe_kl"] == 11
+    assert any("Rim på tagene i Fyn" in a["tekst"] and "kl. 11" in a["tekst"] for a in res["anbefalinger"])
+
+
+@pytest.mark.parametrize("ekstra", [{"sky": 100}, {"vind": 7.0}])
+def test_ingen_tagfrost_ved_skyer_eller_vind(cfg, ekstra):
+    res = analyse.analyser(cfg, lav_data(cfg, vejr=klar_nat(2.5, **ekstra)), {}, NU)
+    assert set(statusser(res, "fyn")) == {"groen"}
+    assert next(r for r in res["regioner"] if r["id"] == "fyn")["dage"][0]["frost"]["niveau"] is None
+
+
+def test_haard_frost_paa_tag_er_roed(cfg):
+    # +1 °C, klar og stille: taget ca. −3 °C → rødt
+    res = analyse.analyser(cfg, lav_data(cfg, vejr=klar_nat(1.0)), {}, NU)
+    t = {x["time"]: x for x in region(res, "fyn")["timer"]}
+    assert t[6]["status"] == "roed" and "tagfrost" in t[6]["aarsager"]
+
+
+def test_toe_udebliver_naar_luften_bliver_kold(cfg):
+    # Rim i nat, og luften når aldrig 2 °C: taget regnes ikke for tøet, og hele dagen er gul
+    res = analyse.analyser(cfg, lav_data(cfg, vejr=klar_nat(2.5, dag_temp=1.5)), {}, NU)
+    frost = next(r for r in res["regioner"] if r["id"] == "fyn")["dage"][0]["frost"]
+    assert frost["niveau"] == "let" and frost["toe_kl"] is None
+    assert {t["status"] for t in region(res, "fyn")["timer"] if t["time"] <= 13} == {"gul"}
+    # ved solnedgang køler taget af igen (1,5 °C, klar himmel → ca. −2,5 °C på taget)
+    assert region(res, "fyn")["timer"][-1]["status"] == "roed"
+    assert "tør ikke rigtigt op" in analyse.frost_tekst(frost)
+
+
 # ---------------------------------------------------------------- tagrender
 @pytest.mark.parametrize("aendring,forventet", [
     ({"regn": 4.0}, "groen"), ({"temp": 1.0, "regn": 2.0}, "groen"),   # regn og kulde stopper ikke tagrender

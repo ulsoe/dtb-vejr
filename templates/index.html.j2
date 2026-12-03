@@ -74,6 +74,11 @@ table.timer td{text-align:center;height:34px;border-radius:5px;color:#fff;font-w
 table.timer td.gul{color:#14202b}
 table.timer td.forbi{opacity:.35}
 table.timer td small{display:block;font-weight:400;font-size:10.5px}
+table.timer td.tagfrost{box-shadow:inset 0 -6px 0 #8fd3ff}
+table.timer td.toe{box-shadow:inset 4px 0 0 #0b4f8a}
+table.timer th.reg small{display:block;font-weight:400;font-size:11px;color:#1f5f9e}
+.isbla{display:inline-block;width:18px;height:6px;background:#8fd3ff;vertical-align:middle;margin-right:4px}
+.toestreg{display:inline-block;width:4px;height:14px;background:#0b4f8a;vertical-align:middle;margin-right:4px}
 details.reg{border:1px solid var(--linje);border-radius:10px;margin-bottom:8px;background:#fff}
 details.reg summary{padding:12px;cursor:pointer;font-weight:600;list-style:none;display:flex;justify-content:space-between;gap:8px}
 details.reg summary::-webkit-details-marker{display:none}
@@ -152,7 +157,7 @@ footer a{color:inherit}
           <span><i class="prik" style="background:var(--gul)"></i>Pas på (byger, frisk vind, let nattefrost)</span>
           <span><i class="prik" style="background:var(--roed)"></i>{{ 'Regn, frost/ikke tøet eller hård blæst' if yid == 'algebehandling' else 'Frost/ikke tøet, kraftig regn eller hård blæst' }}</span>
         {% endif %}
-          <span>❄ nattefrost</span>
+          <span>❄ nattefrost / frost på tagene</span>
         </div>
       </section>
 
@@ -165,7 +170,7 @@ footer a{color:inherit}
             <span><b>{{ r.navn }}</b>
               <span class="forl">{% if yid == 'maling' %}{{ 'Maledag – ' if o.maledag else 'Ingen maledag – ' }}{% endif %}{{ o.forloeb }}</span>
               {% if yid == 'fliserens' and o.impregnering %}<span class="imp">{% if o.impregnering.niveau %}Imprægnér {{ o.impregnering.dag }} ({{ 'god dag' if o.impregnering.niveau == 'god' else 'mulig, ikke optimal' }}, op til {{ o.impregnering.tmax|dk }} °C{% if o.impregnering.sky is not none %}, {{ o.impregnering.sky }} % skyer{% endif %}){% elif o.impregnering.ukendt %}Imprægneringsdag uden for prognosen endnu{% else %}Ingen tør dag til imprægnering 1-3 dage efter{% endif %}</span>{% endif %}
-              {% if f.niveau %}<span class="frost">❄ {{ 'Hård' if f.niveau == 'haard' else 'Let' }} nattefrost ({{ f.nat_min|dk }} °C){% if f.toe_kl is not none %} – tøet ca. kl. {{ '%02d'|format(f.toe_kl) }}{% else %} – tør ikke rigtigt op{% endif %}</span>{% endif %}
+              {% if f.niveau %}<span class="frost">❄ {{ frost_tekst(f) }}</span>{% endif %}
               <span class="sm">{{ o.tmin|dk }} til {{ o.tmax|dk }} °C · vind {{ o.vind_max|dk }} ({{ o.stoed_max|dk }}) m/s{% if o.regn_doegn is not none %} · døgn {{ o.regn_doegn|dk(1) }} mm{% endif %}{% if o.regnchance is not none %} · regnchance {{ o.regnchance }} %{% endif %}</span>
               {% if k and res.base %}<span class="rute">{% if k.ingen %}Ingen brugbare timer efter {{ k.korer }} kørsel{% else %}Kør {{ k.afgang }} → fremme {{ k.ankomst }} · {{ {'groen':'godt','toert':'tørt','gul':'byger'}[k.type] }} til {{ k.til }} <span class="sm">({{ k.korer }})</span>{% endif %}</span>{% endif %}
             </span>
@@ -183,10 +188,10 @@ footer a{color:inherit}
         <thead><tr><th class="reg">Landsdel</th>{% for h in range(cfg.arbejdsdag.fra, cfg.arbejdsdag.til + 1) %}<th>{{ '%02d'|format(h) }}</th>{% endfor %}</tr></thead>
         <tbody>
         {% for r in res.regioner %}
-          <tr><th class="reg">{{ r.kort }}</th>
+          <tr><th class="reg">{{ r.kort }}{% set f = r.dage[di].frost %}{% if f.niveau %}<small>❄ {% if f.toe_kl is not none %}tøet ca. kl. {{ '%02d'|format(f.toe_kl) }}{% else %}tør ikke op{% endif %}</small>{% endif %}</th>
           {% for t in r.dage[di].y[yid].timer %}
             {% if t.n %}
-            <td class="{{ t.status }}{% if t.forbi %} forbi{% endif %}" style="background:{{ FARVER[t.status] }}" title="kl. {{ '%02d'|format(t.time) }}: {{ t.temp|dk(1) }} °C, vind {{ t.vind|dk }} (stød {{ t.stoed|dk }}) m/s, regn {{ t.regn|dk(1) }} mm, regnrisiko {{ t.regnrisiko }} %{% if t.fugt is not none %}, luftfugtighed {{ t.fugt|dk }} %{% endif %}, {{ t.n }} kilder">{{ t.temp|dk }}°<small>{% if t.regn >= 0.1 %}☂{{ t.regn|dk(1) }}{% elif t.aarsager %}{% for a in t.aarsager %}{{ SYMBOL[a] }}{% endfor %}{% else %}&nbsp;{% endif %}</small></td>
+            <td class="{{ t.status }}{% if t.forbi %} forbi{% endif %}{% if t.tagfrost %} tagfrost{% endif %}{% if t.toe %} toe{% endif %}" style="background:{{ FARVER[t.status] }}" title="kl. {{ '%02d'|format(t.time) }}: {{ t.temp|dk(1) }} °C{% if t.tag is not none and t.tag < t.temp - 0.4 %} (tag ca. {{ t.tag|dk }} °C{% if t.sky is not none %}, skydække {{ t.sky|dk }} %{% endif %}){% endif %}{% if t.toe %}, taget er tøet{% endif %}, vind {{ t.vind|dk }} (stød {{ t.stoed|dk }}) m/s, regn {{ t.regn|dk(1) }} mm, regnrisiko {{ t.regnrisiko }} %{% if t.fugt is not none %}, luftfugtighed {{ t.fugt|dk }} %{% endif %}, {{ t.n }} kilder">{{ t.temp|dk }}°<small>{% if t.tag is not none and t.tag < 0 %}❄{{ t.tag|dk }}{% elif t.regn >= 0.1 %}☂{{ t.regn|dk(1) }}{% elif t.aarsager %}{% for a in t.aarsager %}{{ SYMBOL[a] }}{% endfor %}{% else %}&nbsp;{% endif %}</small></td>
             {% else %}<td style="background:var(--ingen)">–</td>{% endif %}
           {% endfor %}
           </tr>
@@ -194,7 +199,7 @@ footer a{color:inherit}
         </tbody>
       </table>
       </div>
-      <div class="forklaring"><span>☂ regn</span><span>≋ vindstød</span><span>❄ frost/kulde</span>{% if yid == 'maling' %}<span>∿ fugtigt/dug</span>{% endif %}<span>Falmede felter er passeret</span></div>
+      <div class="forklaring"><span>☂ regn</span><span>≋ vindstød</span><span>❄−2 frost på taget (beregnet tag-°C)</span><span><i class="isbla"></i>frosset tag / tør op</span><span><i class="toestreg"></i>taget er tøet</span><span>◐ tør op</span>{% if yid == 'maling' %}<span>∿ fugtigt/dug</span>{% endif %}<span>Falmede felter er passeret</span></div>
     </section>
 
     <section class="kort">
@@ -237,7 +242,8 @@ footer a{color:inherit}
   <b>Algebehandling:</b> det må ikke regne under behandlingen (vådt tag er ok, og en lille risiko for meget lidt regn er også ok), og det skal være regnfrit den første time efter.
   <b>Rensning af tagrender:</b> kan køres, når det ikke fryser; kun kraftig regn generer.
   <b>Fliserensning:</b> rens kan laves i regnvejr, men der skal komme en tør dag til imprægnering {{ cfg.ydelser.fliserens.impraegnering.dage_efter_min }}-{{ cfg.ydelser.fliserens.impraegnering.dage_efter_max }} dage efter: tørt fra kl. {{ cfg.ydelser.fliserens.impraegnering.toert_foer_fra }} dagen før til kl. {{ '%02d'|format(cfg.ydelser.fliserens.impraegnering.toert_efter_til) }} dagen efter og mindst {{ cfg.ydelser.fliserens.impraegnering.temp_min|dk }} °C. En god dag har mindst {{ cfg.ydelser.fliserens.impraegnering.temp_god|dk }} °C og mest sol.
-  <b>Begge:</b> efter hård nattefrost (under {{ cfg.nattefrost.haard|dk }} °C) er det rødt, til temperaturen er over {{ cfg.nattefrost.toe_haard|dk }} °C; efter let nattefrost er det gult, til den er over {{ cfg.nattefrost.toe_let|dk }} °C. Uden nattefrost er det grønt, også ved få plusgrader.
+  <b>Begge:</b> efter hård nattefrost (under {{ cfg.nattefrost.haard|dk }} °C) er det rødt, til temperaturen er over {{ cfg.nattefrost.toe_haard|dk }} °C; efter let nattefrost er det gult, til den er over {{ cfg.nattefrost.toe_let|dk }} °C. 
+  <b>Frost på taget:</b> ved klar himmel og svag vind er tagene koldere end luften (op til ca. {{ cfg.nattefrost.udstraaling_klar|dk }} °C om natten og til lidt efter solopgang), så der kan være rim, selvom luften har plusgrader. Taget under 0 °C er gult, {{ cfg.nattefrost.tag_roed|dk }} °C eller koldere er rødt. Taget regnes for tøet, når luften har nået grænsen, og taget har været over 0 °C i 2 timer. Tagets temperatur er beregnet ud fra luft, skydække og vind for et nordvendt tag.
   <b>Maling af tag:</b> maledag kræver mindst {{ cfg.ydelser.maling.min_timer }} sammenhængende timer med mindst {{ cfg.ydelser.maling.temp_min|dk }} °C, luftfugtighed under {{ cfg.ydelser.maling.fugt_gul }} % og mindst {{ cfg.ydelser.maling.dugpunkt_margin|dk }} °C over dugpunktet (Flüggers anbefaling), og det skal holde tørt til kl. {{ cfg.ydelser.maling.toert_til }}.
   <b>Vind</b> vises som middelvind (vindstød) i m/s, som hos DMI. Farverne følger vindstødet.
   <b>Vindstød:</b> grøn under {{ cfg.ydelser.algebehandling.vind_gul|dk }} m/s, gul til {{ cfg.ydelser.algebehandling.vind_roed|dk }} m/s, rød derover.

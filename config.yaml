@@ -28,6 +28,14 @@ nattefrost:
   haard: -2.0       # °C – hård nattefrost
   toe_let: 2.0      # °C – efter let nattefrost: gul, indtil temperaturen er nået hertil
   toe_haard: 5.0    # °C – efter hård nattefrost: rød, indtil temperaturen er nået hertil
+  # Frost på taget: om natten er et tag koldere end luften (udstråling mod himlen), mest ved klar himmel
+  # og svag vind. Tag = luft − udstraaling_klar × (andel klar himmel) × vindfaktor. Vindfaktoren er 1 ved
+  # vind under første tal i vind_blanding og falder til 0,3 ved andet tal (m/s).
+  # Tag under 0 °C = gul (rim/frost på taget), tag_roed eller koldere = rød. Taget er tøet, når luften har
+  # nået toe_let/toe_haard, og taget har været over 0 °C i 2 timer i træk.
+  udstraaling_klar: 4.0   # °C – så meget koldere er taget ved klar himmel og vindstille
+  vind_blanding: [2.0, 6.0]
+  tag_roed: -2.0          # °C på taget – rød
 
 # Grænser pr. ydelse. Rækkefølgen her er rækkefølgen på fanerne.
 # Vindstød: grøn under vind_gul, gul til og med vind_roed, rød derover.

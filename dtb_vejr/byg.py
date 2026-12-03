@@ -32,7 +32,7 @@ log = logging.getLogger("dtb_vejr")
 
 FARVER = {"groen": "#1f9d55", "gul": "#f2b705", "roed": "#d93a3a", None: "#c9ced6"}
 STATUS_TEKST = {"groen": "Godt", "gul": "Pas på", "roed": "Stop", None: "Ingen data"}
-SYMBOL = {"regn": "☂", "regn_snart": "☂", "vind": "≋", "kulde": "❄", "frost": "❄", "nattefrost": "❄", "fugt": "∿"}
+SYMBOL = {"regn": "☂", "regn_snart": "☂", "vind": "≋", "kulde": "❄", "frost": "❄", "nattefrost": "◐", "tagfrost": "❄", "fugt": "∿"}
 ENIGHED = {"hoej": "Høj", "middel": "Middel", "lav": "Lav", "ukendt": "–"}
 
 
@@ -98,7 +98,7 @@ def miljoe() -> Environment:
     env = Environment(loader=FileSystemLoader(ROD / "templates"), autoescape=select_autoescape(["html", "j2"]))
     env.filters["dk"] = dk
     env.globals.update(FARVER=FARVER, STATUS_TEKST=STATUS_TEKST, SYMBOL=SYMBOL, ENIGHED=ENIGHED,
-                       KILDER=kilder.KILDER)
+                       KILDER=kilder.KILDER, frost_tekst=analyse.frost_tekst)
     return env
 
 
