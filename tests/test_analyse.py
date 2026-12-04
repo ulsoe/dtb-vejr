@@ -332,7 +332,7 @@ def test_afgang_fra_basen(cfg):
     k = region(res, "fyn")["oversigt"]["koersel"]
     assert (k["afgang"], k["ankomst"], k["til"], k["type"]) == ("08:20", "10:00", "17", "groen")
     k = region(res, "vestjylland")["oversigt"]["koersel"]
-    assert (k["afgang"], k["ankomst"]) == ("05:40", "06:00")
+    assert (k["afgang"], k["ankomst"]) == ("06:00", "06:20")  # tidligste afgang kl. 06
 
 
 def test_lang_koersel_traekker_ned(cfg):

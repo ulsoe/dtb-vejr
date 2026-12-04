@@ -473,7 +473,7 @@ def koersel(yid: str, y: dict, ov: dict, timer: list[dict], d: date, cfg: dict, 
     if not minutter:
         return None
     korer = round(sum(minutter) / len(minutter) * (1 + cfg.get("koretid_tillaeg", 0) / 100))
-    th, tm = (int(x) for x in cfg.get("tidligste_afgang", "05:30").split(":"))
+    th, tm = (int(x) for x in cfg.get("tidligste_afgang", "06:00").split(":"))
     tidligst = th * 60 + tm
     if d == nu.date():
         nu_min = nu.hour * 60 + nu.minute

@@ -99,7 +99,7 @@ base:
   postnr: "7490"
   lat: 56.265
   lon: 8.787
-tidligste_afgang: "05:30"   # tidligste tidspunkt, holdene kører fra basen
+tidligste_afgang: "06:00"   # tidligste tidspunkt, holdene kører fra basen (de møder kl. 6-7, de fleste ca. kl. 7)
 koretid_tillaeg: 10         # % ekstra på køretiden (varevogn, trafik, tanke op)
 
 # Siden opdateres hver 3. time på disse klokkeslæt (dansk tid, hel time).
