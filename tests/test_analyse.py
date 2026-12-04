@@ -478,6 +478,56 @@ def test_planlaegger():
     assert p["naeste"].hour == 12
     p = planlaegger.plan([5, 8, 11, 12, 14], datetime(2026, 12, 1, 14, 5, tzinfo=tz))      # natten deles op
     assert not p["koer"] and p["naeste"].day == 2 and p["naeste"].hour == 5
+    # 4.12: reserven startede 07:59:02 – kl. 08 må ikke springes over
+    p = planlaegger.plan([5, 8, 11, 12, 14], datetime(2026, 12, 4, 7, 59, 2, tzinfo=tz))
+    assert p["koer"] and p["naeste"].hour == 8 and p["sov"] == 58
+
+
+def test_planlaegger_indhenter_misset_tidspunkt():
+    from dtb_vejr import planlaegger
+    tz = analyse.TZ
+    kl05 = datetime(2026, 12, 4, 5, 0, 5, tzinfo=tz)
+    # kl. 08 er ikke kørt, og klokken er 08:25 → start nu
+    p = planlaegger.plan([5, 8, 11, 12, 14], datetime(2026, 12, 4, 8, 25, tzinfo=tz), seneste=kl05)
+    assert p["koer"] and p["sov"] == 0 and p["naeste"].hour == 8
+    # kl. 08 er kørt → vent på kl. 11
+    kl08 = datetime(2026, 12, 4, 8, 0, 3, tzinfo=tz)
+    p = planlaegger.plan([5, 8, 11, 12, 14], datetime(2026, 12, 4, 8, 25, tzinfo=tz), seneste=kl08)
+    assert p["naeste"].hour == 11 and p["sov"] > 0
+    # lige efter kl. 08 (efterfølgeren) – kørslen er måske ikke registreret endnu → ingen indhentning
+    p = planlaegger.plan([5, 8, 11, 12, 14], datetime(2026, 12, 4, 8, 0, 40, tzinfo=tz), seneste=kl05)
+    assert p["naeste"].hour == 11
+    # for sent til at indhente (over 90 min)
+    p = planlaegger.plan([5, 8, 11, 12, 14], datetime(2026, 12, 4, 9, 45, tzinfo=tz), seneste=kl05)
+    assert p["naeste"].hour == 11
+
+
+@pytest.mark.parametrize("nu,morgen,middag", [
+    (datetime(2026, 12, 3, 5, 2, tzinfo=analyse.TZ), True, False),    # torsdag kl. 05
+    (datetime(2026, 12, 3, 12, 2, tzinfo=analyse.TZ), False, True),   # torsdag kl. 12
+    (datetime(2026, 12, 4, 5, 2, tzinfo=analyse.TZ), True, False),    # fredag kl. 05
+    (datetime(2026, 12, 4, 12, 2, tzinfo=analyse.TZ), False, False),  # fredag kl. 12: lørdag er fri
+    (datetime(2026, 12, 5, 5, 2, tzinfo=analyse.TZ), False, False),   # lørdag
+    (datetime(2026, 12, 6, 12, 2, tzinfo=analyse.TZ), False, False),  # søndag
+])
+def test_ingen_mails_i_weekenden(cfg, tmp_path, monkeypatch, nu, morgen, middag):
+    from dtb_vejr import mail
+    sendt = []
+    monkeypatch.setattr(byg, "laes_cfg", lambda: cfg)
+    monkeypatch.setattr(byg, "hent_json", lambda url, navn: None)
+    original = byg.byg
+    monkeypatch.setattr(byg, "byg", lambda c, n, ud, **kw: original(c, n, ud, data=lav_data(c, nu=n), fejl={}, **kw))
+    monkeypatch.setattr(mail, "send", lambda res, cfg, env, emne_start="": sendt.append(emne_start) or True)
+    monkeypatch.setattr(byg, "mail_udgave", lambda res, cfg, i, forrige=None: res)
+
+    class Ur(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return nu
+    monkeypatch.setattr(byg, "datetime", Ur)
+    byg.main(["--ud", str(tmp_path), "--planlagt"])
+    assert any(e == "DTB Vejr" for e in sendt) == morgen
+    assert any("i morgen" in e for e in sendt) == middag
 
 
 def test_dag_med_delvis_prognose_bliver_ikke_roed(cfg):

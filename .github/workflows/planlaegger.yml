@@ -12,10 +12,11 @@ permissions:
   actions: write
   contents: read
 
-# Der må kun være én planlægger ad gangen – en ny afløser den gamle.
+# Der må kun være én planlægger ad gangen. En ny (fx reserven) venter i kø og afbryder IKKE den,
+# der allerede venter på næste tidspunkt – det fik kørslen kl. 08 den 4.12 til at falde ud.
 concurrency:
   group: planlaegger
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   vent:
@@ -28,7 +29,13 @@ jobs:
           python-version: "3.12"
       - run: pip install pyyaml tzdata requests jinja2
       - id: plan
-        run: python -m dtb_vejr.planlaegger
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Hvornår blev Vejroversigt sidst startet? Bruges til at indhente et tidspunkt, der er faldet ud.
+          export SENESTE_KOERSEL="$(gh run list -R ${{ github.repository }} -w vejr.yml -e workflow_dispatch -L 1 --json createdAt -q '.[0].createdAt' || true)"
+          echo "Seneste kørsel: $SENESTE_KOERSEL"
+          python -m dtb_vejr.planlaegger
       - name: Vent til ${{ steps.plan.outputs.naeste }}
         run: sleep ${{ steps.plan.outputs.sov }}
       - name: Start opdateringen

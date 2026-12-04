@@ -112,6 +112,9 @@ automatisk_mail: true
 morgenmail_fra: "04:30"
 morgenmail_til: "09:00"   # senere end dette sendes planen for i dag ikke (fx hvis kørslen kl. 05 er faldet ud)
 middagsmail_fra: "12:00"
+# Automatiske mails kun på disse ugedage (0 = mandag … 6 = søndag). Planen for i morgen sendes kun,
+# når i morgen også er en mail-dag – altså ikke fredag. Mails startet i hånden sendes altid.
+mail_ugedage: [0, 1, 2, 3, 4]
 
 # Siden ligger her (bruges i mail og til at hente sidste kørsel).
 side_url: ""

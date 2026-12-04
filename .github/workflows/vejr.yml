@@ -86,4 +86,16 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/vejr.yml/enable" || true
+        run: |
+          gh api -X PUT "repos/${{ github.repository }}/actions/workflows/vejr.yml/enable" || true
+          gh api -X PUT "repos/${{ github.repository }}/actions/workflows/planlaegger.yml/enable" || true
+      - name: Giv besked, hvis opdateringen fejler
+        if: failure()
+        env:
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          MAIL_FRA: ${{ secrets.MAIL_FRA }}
+          MAIL_TEST_TIL: ${{ secrets.MAIL_TEST_TIL }}
+        run: python -m dtb_vejr.mail fejl "Vejroversigten kunne ikke opdateres. Se kørslen her - ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

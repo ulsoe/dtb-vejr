@@ -79,3 +79,22 @@ def send(res: dict, cfg: dict, env, emne_start: str = "DTB Vejr") -> bool:
         _send_smtp(fra, til, emne, html, tekst)
     log.info("Mail sendt til %d modtagere via %s", len(til), "Graph" if graph else "SMTP")
     return True
+
+
+def send_fejl(tekst: str) -> bool:
+    """Kort fejlbesked til testmodtageren (MAIL_TEST_TIL), når en kørsel fejler."""
+    fra = os.environ.get("MAIL_FRA", "").strip()
+    til = [m.strip() for m in (os.environ.get("MAIL_TEST_TIL") or fra).split(",") if m.strip()]
+    if not (fra and til and all(os.environ.get(k) for k in ("SMTP_HOST", "SMTP_USER", "SMTP_PASS"))):
+        log.warning("Fejlbesked springes over – mangler afsender, modtager eller SMTP.")
+        return False
+    _send_smtp(fra, til, "DTB Vejr – opdateringen fejlede", f"<p>{tekst}</p>", tekst)
+    log.info("Fejlbesked sendt til %s", ", ".join(til))
+    return True
+
+
+if __name__ == "__main__":
+    import sys
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    if len(sys.argv) >= 3 and sys.argv[1] == "fejl":
+        send_fejl(" ".join(sys.argv[2:]))

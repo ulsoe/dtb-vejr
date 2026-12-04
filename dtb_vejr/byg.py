@@ -18,7 +18,7 @@ import json
 import logging
 import os
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import requests
@@ -82,7 +82,9 @@ def hent_json(url: str, navn: str) -> dict | None:
     if not url:
         return None
     try:
-        r = requests.get(url.rstrip("/") + "/" + navn, timeout=20)
+        # GitHub Pages cacher filerne i op til 10 min – uden cache-brud kan en gammel mail.json give dobbeltmails
+        r = requests.get(url.rstrip("/") + "/" + navn, params={"_": int(datetime.now().timestamp())},
+                         headers={"Cache-Control": "no-cache"}, timeout=20)
         if r.ok:
             return r.json()
     except Exception as e:
@@ -173,9 +175,13 @@ def main(argv=None):
     idag = nu.date().isoformat()
     sendt = hent_json(cfg["side_url"], "mail.json") or {}
     planlagt = bool(a.cron) or a.planlagt
-    morgenmail = a.mail or (planlagt and sendt.get("morgen") != idag
+    # Mails kun på arbejdsdage; planen for i morgen kun, når i morgen også er en arbejdsdag (ikke fredag)
+    ugedage = cfg.get("mail_ugedage", [0, 1, 2, 3, 4])
+    idag_ok = nu.weekday() in ugedage
+    imorgen_ok = idag_ok and (nu + timedelta(days=1)).weekday() in ugedage
+    morgenmail = a.mail or (planlagt and idag_ok and sendt.get("morgen") != idag
                             and _min(cfg.get("morgenmail_fra", "04:30")) <= m < _min(cfg.get("morgenmail_til", "09:00")))
-    middagsmail = a.mail_imorgen or (planlagt and sendt.get("middag") != idag
+    middagsmail = a.mail_imorgen or (planlagt and imorgen_ok and sendt.get("middag") != idag
                                      and m >= _min(cfg.get("middagsmail_fra", "11:00")))
 
     if not cfg.get("automatisk_mail", True):  # pause: kun mails, der startes i hånden
