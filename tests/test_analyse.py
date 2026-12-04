@@ -553,3 +553,15 @@ def test_hovedstaden_anbefales_sjaeldent(cfg):
     data = lav_data(cfg, nu=NU_NOV, vejr=lambda k, r, h, d: None if r == "hovedstaden" else {"regn": 2.0})
     res = analyse.analyser(cfg, data, {}, NU_NOV)
     assert res["anbefalinger"][0]["tekst"].startswith("Algebehandling: bedst i Hovedstaden")
+
+
+def test_afsendernavn_og_headers(monkeypatch):
+    from unittest import mock
+    from dtb_vejr import mail
+    for k, v in {"SMTP_HOST": "x", "SMTP_USER": "u", "SMTP_PASS": "p"}.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.delenv("MAIL_NAVN", raising=False)
+    with mock.patch("smtplib.SMTP") as smtp:
+        mail._send_smtp("faktura.dtb@gmail.com", ["a@eksempel.dk"], "Emne", "<p>x</p>", "x")
+    m = smtp.return_value.__enter__.return_value.send_message.call_args[0][0]
+    assert m["From"] == "DTB Vejr <faktura.dtb@gmail.com>" and m["Date"] and m["Message-ID"]

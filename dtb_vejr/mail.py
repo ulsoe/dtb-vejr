@@ -11,6 +11,7 @@ import logging
 import os
 import smtplib
 from email.message import EmailMessage
+from email.utils import formataddr, formatdate, make_msgid
 
 import requests
 
@@ -55,7 +56,12 @@ def _send_graph(fra: str, til: list[str], emne: str, html: str) -> None:
 
 def _send_smtp(fra: str, til: list[str], emne: str, html: str, tekst: str) -> None:
     msg = EmailMessage()
-    msg["Subject"], msg["From"], msg["To"] = emne, fra, ", ".join(til)
+    # Afsendernavn i indbakken (ellers viser Gmail kontonavnet "Faktura.dtb"), plus Date og Message-ID,
+    # som spamfiltre forventer
+    navn = os.environ.get("MAIL_NAVN") or "DTB Vejr"
+    msg["Subject"], msg["From"], msg["To"] = emne, formataddr((navn, fra)), ", ".join(til)
+    msg["Date"] = formatdate(localtime=True)
+    msg["Message-ID"] = make_msgid(domain=fra.split("@")[-1] if "@" in fra else None)
     msg.set_content(tekst)
     msg.add_alternative(html, subtype="html")
     with smtplib.SMTP(os.environ["SMTP_HOST"], int(os.environ.get("SMTP_PORT") or 587), timeout=60) as s:
